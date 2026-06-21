@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hand Gesture Trainer</title>
+<style>
+  :root {
+    --blue: #3b82f6;
+    --red:  #ef4444;
+    --wrist:#ffd400;
+    --bg:   #000;
+    --gap:  4px;
+    --panelh: 0px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--bg); color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* ---- Top bar ---- */
+  #bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 10px 16px; background: #0a0a0a;
+    border-bottom: 1px solid #1a1a1a; flex: 0 0 auto;
+  }
+  #bar h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  button {
+    background: #1f2937; color: #fff; border: 0;
+    padding: 7px 13px; border-radius: 6px; font-size: 13px;
+    cursor: pointer; font-weight: 600;
+  }
+  button.primary { background: var(--blue); }
+  button.danger  { background: #7f1d1d; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:disabled { opacity: .4; cursor: default; }
+  #status { font-size: 13px; color: #9ca3af; }
+
+  /* ---- Two-panel stage ---- */
+  #stage {
+    flex: 1 1 auto; display: flex; gap: var(--gap);
+    padding: var(--gap); min-height: 0; background: var(--bg);
+  }
+  .panel {
+    position: relative; flex: 1 1 0; min-width: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #000; border-radius: 8px; overflow: hidden;
+  }
+  #video, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #skeleton { width: 100%; height: 100%; object-fit: contain; }
+
+  #legend {
+    position: absolute; top: 16px; left: 16px;
+    display: flex; flex-direction: column; gap: 10px;
+    font-size: 20px; font-weight: 700; pointer-events: none;
+  }
+  #legend .row { display: flex; align-items: center; gap: 12px; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; display: inline-block; }
+  .dot.pair { position: relative; width: 38px; }
+  .dot.pair::before, .dot.pair::after { content:""; position:absolute; top:0; width:16px; height:16px; border-radius:50%; }
+  .dot.pair::before { left:0; background: var(--blue); }
+  .dot.pair::after  { left:20px; background: var(--red); }
+  .dot.wrist { width: 22px; height: 22px; background: var(--wrist); }
+
+  #readout {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(0,0,0,.55); border-radius: 8px;
+    padding: 10px 12px; font-size: 12px; line-height: 1.5;
+    font-variant-numeric: tabular-nums; pointer-events: none; backdrop-filter: blur(2px);
+  }
+  #readout .fps { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .swatch { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+
+  /* recording indicator */
+  #recBadge {
+    position: absolute; top: 12px; right: 12px; display: none;
+    align-items: center; gap: 8px; background: rgba(127,29,29,.9);
+    padding: 8px 14px; border-radius: 20px; font-weight: 700; font-size: 14px;
+  }
+  #recBadge .blink { width: 12px; height: 12px; border-radius: 50%; background: #fff; animation: blink 1s steps(2,start) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #error {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; text-align: center;
+    padding: 24px; color: #fca5a5; font-size: 14px; background: rgba(0,0,0,.7); white-space: pre-wrap;
+  }
+
+  /* action toast */
+  #toast {
+    position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: rgba(59,130,246,.92); color: #fff; font-weight: 700; font-size: 15px;
+    padding: 10px 18px; border-radius: 22px; opacity: 0; transition: opacity .2s;
+    pointer-events: none; white-space: nowrap;
+  }
+  /* helper status dot */
+  .sdot { width: 9px; height: 9px; border-radius: 50%; background: #6b7280; display: inline-block; }
+  .sdot.on { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+  select {
+    background: #111827; border: 1px solid #374151; color: #fff;
+    padding: 5px 8px; border-radius: 6px; font-size: 12px;
+  }
+
+  /* ---- Gesture drawer ---- */
+  #drawer {
+    flex: 0 0 auto; background: #0a0a0a; border-top: 1px solid #1a1a1a;
+    max-height: 42vh; display: flex; flex-direction: column;
+  }
+  #drawer.collapsed #drawerBody { display: none; }
+  #drawerHead {
+    display: flex; align-items: center; gap: 14px; padding: 8px 16px; cursor: pointer; flex: 0 0 auto;
+  }
+  #drawerHead h2 { font-size: 14px; margin: 0; font-weight: 700; }
+  #drawerHead .spacer { flex: 1; }
+  #drawerHead .chev { transition: transform .15s; }
+  #drawer.collapsed #drawerHead .chev { transform: rotate(-90deg); }
+  #drawerBody, #settingsBody { padding: 0 16px 16px; overflow: auto; }
+  .settings-h { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin: 6px 0 10px; }
+
+  .controls { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
+  .controls .group { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #d1d5db; }
+  .controls input[type=range] { width: 130px; }
+  .controls input[type=text] {
+    background: #111827; border: 1px solid #374151; color: #fff;
+    padding: 7px 10px; border-radius: 6px; font-size: 13px; width: 160px;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: #9ca3af; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid #1f2937; }
+  td { padding: 6px 8px; border-bottom: 1px solid #14181f; vertical-align: middle; }
+  tr.live td { background: rgba(59,130,246,.12); }
+  .gname { font-weight: 700; }
+  .empty { color: #6b7280; padding: 12px 8px; }
+  .pill { background: #1f2937; border-radius: 10px; padding: 2px 8px; font-size: 12px; }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .hint { color: #6b7280; font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <h1>Hand Gesture Trainer</h1>
+    <button id="startBtn" class="primary" disabled>Loading model…</button>
+    <button id="thereminBtn">🎵 Theremin: Off</button>
+    <span id="thereminCtrls" style="display:none;align-items:center;gap:14px;font-size:13px;color:#d1d5db">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="snapScale"> Snap to scale (C major)</label>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="swapHands"> Swap hands</label>
+    </span>
+    <button id="conductorBtn">🎼 Conductor: Off</button>
+    <span id="conductorCtrls" style="display:none;align-items:center;gap:12px;font-size:13px;color:#d1d5db">
+      <button id="loadSongBtn">Load song</button>
+      <span id="songName" style="color:#9ca3af">no song loaded</span>
+    </span>
+    <input type="file" id="songFile" accept="audio/*" hidden />
+    <span id="status"></span>
+  </div>
+
+  <div id="stage">
+    <div class="panel" id="leftPanel">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div id="readout"><div class="fps">— FPS</div><div id="handStats"></div></div>
+      <div id="recBadge"><span class="blink"></span> Recording <span id="recCount">0</span></div>
+      <div id="toast"></div>
+      <audio id="song" loop></audio>
+      <div id="error"></div>
+    </div>
+    <div class="panel" id="rightPanel">
+      <canvas id="skeleton"></canvas>
+      <div id="legend">
+        <div class="row"><span class="dot pair"></span> Hand Joints</div>
+        <div class="row"><span class="dot wrist"></span> Wrist Pose</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="drawer">
+    <div id="drawerHead">
+      <span class="chev">▾</span>
+      <h2 id="drawerTitle">Gestures</h2>
+      <span id="gestureHeadCtrls" style="display:contents">
+        <span class="pill" id="gestureCount">0 trained</span>
+        <span class="spacer"></span>
+        <button id="exportBtn">Export</button>
+        <button id="importBtn">Import</button>
+      </span>
+      <input type="file" id="importFile" accept="application/json" hidden />
+    </div>
+    <div id="drawerBody">
+      <div class="controls">
+        <div class="group">
+          <input type="text" id="newName" placeholder="New gesture name…" maxlength="24" />
+          <button id="addBtn" class="primary">Add gesture</button>
+        </div>
+        <div class="group">
+          Confidence threshold:
+          <input type="range" id="thresh" min="0" max="100" value="40" />
+          <span id="threshVal">40%</span>
+        </div>
+        <div class="group">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
+            <input type="checkbox" id="actionsToggle" /> Trigger actions
+          </label>
+          <span id="helperStatus" style="display:inline-flex;align-items:center;gap:6px;color:#9ca3af"><span class="sdot"></span>Helper offline</span>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>Gesture</th><th>Samples</th><th>Action</th><th>Live</th><th style="text-align:right">Controls</th></tr>
+        </thead>
+        <tbody id="gestureRows"></tbody>
+      </table>
+      <div class="hint">Tip: show <b>one hand</b> while recording. Capture ~30–60 samples per gesture, varying angle/distance slightly for robustness. Recognition is hand-agnostic (works on either hand).</div>
+    </div>
+    <div id="settingsBody" style="display:none">
+      <h3 class="settings-h">Conductor</h3>
+      <div class="controls">
+        <div class="group">Motion threshold
+          <input type="range" id="motionThresh" min="1" max="50" value="12" />
+          <span id="motionThreshVal" style="width:36px">0.12</span>
+        </div>
+        <div class="group">Tempo range
+          <input type="range" id="tempoRange" min="12" max="40" value="20" />
+          <span id="tempoRangeVal" style="width:96px">0.50× – 2.00×</span>
+        </div>
+        <div class="group">Smoothing
+          <input type="range" id="smoothMs" min="200" max="1500" step="50" value="700" />
+          <span id="smoothVal" style="width:36px">0.7s</span>
+        </div>
+      </div>
+      <div class="hint">Motion threshold: how much movement is needed to play. Tempo range: how far the speed can swing. Smoothing: higher = steadier tempo (more lag).</div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+/* ===================== Config ===================== */
+const COLORS = { Left: "#3b82f6", Right: "#ef4444" };
+const FALLBACK = ["#3b82f6", "#ef4444"];
+const WRIST_COLOR = "#ffd400";
+const WRIST = 0;
+const NUM_HANDS = 2;
+const K = 5;                 // KNN neighbors
+const SIGMA = 1.5;           // similarity falloff in feature units
+const MAX_SAMPLES = 200;     // per gesture
+const RECORD_MS = 2000;      // capture burst length
+const STORE_KEY = "handGestures.v1";
+const HELPER = "http://localhost:5005";   // local media helper
+const HOLD_MS = 350;         // how long a gesture must be held before it fires
+const ACTIONS = [            // value -> label (must match helper.py KEYS)
+  ["none","— none —"],["playpause","Play / Pause"],["next","Next track"],
+  ["previous","Previous track"],["volup","Volume up"],["voldown","Volume down"],
+];
+const ACTION_LABEL = Object.fromEntries(ACTIONS);
+
+/* ---- Theremin ---- */
+const A4=440, FMIN=130.81 /*C3*/, FMAX=1046.50 /*C6*/;
+const NOTE_NAMES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const midiToFreq=m=>A4*Math.pow(2,(m-69)/12);
+const freqToMidi=f=>69+12*Math.log2(f/A4);
+const midiName=m=>{ const mm=Math.round(m); return NOTE_NAMES[((mm%12)+12)%12]+(Math.floor(mm/12)-1); };
+const freqToName=f=>midiName(freqToMidi(f));
+const SCALE=(()=>{                       // C-major MIDI notes across C3–C6
+  const intervals=[0,2,4,5,7,9,11];
+  const mMin=Math.round(freqToMidi(FMIN)), mMax=Math.round(freqToMidi(FMAX));
+  const out=[]; for(let m=mMin;m<=mMax;m++){ if(intervals.includes(((m%12)+12)%12)) out.push(m); }
+  return out;
+})();
+function snapFreq(f){
+  const t=freqToMidi(f); let best=SCALE[0];
+  for(const m of SCALE){ if(Math.abs(m-t)<Math.abs(best-t)) best=m; }
+  return { freq:midiToFreq(best), name:midiName(best) };
+}
+
+/* ---- Conductor ---- */
+let MOTION_MIN=0.12;     // normalized units/sec below which "hands stopped" (live slider)
+const MOTION_MAX=0.9;    // motion that maps to top tempo
+let RATE_MIN=0.5, RATE_MAX=2.0;     // playbackRate range (tempo-range slider)
+const STOP_RATE=0.5;     // rate eased toward while pausing (ritardando feel)
+const EASE=0.15;         // per-frame easing for volume
+const RATE_EASE=0.05;    // tempo glide (lower = smoother / less erratic)
+let MOTION_WINDOW=700;   // ms to average hand motion over (smoothing slider)
+
+/* ===================== DOM ===================== */
+const $ = id => document.getElementById(id);
+const video=$("video"), overlay=$("overlay"), skeleton=$("skeleton");
+const octx=overlay.getContext("2d"), sctx=skeleton.getContext("2d");
+const startBtn=$("startBtn"), statusEl=$("status"), fpsEl=document.querySelector("#readout .fps");
+const handStatsEl=$("handStats"), errorEl=$("error");
+const recBadge=$("recBadge"), recCount=$("recCount");
+const rowsEl=$("gestureRows"), gestureCountEl=$("gestureCount");
+const newName=$("newName"), addBtn=$("addBtn");
+const thresh=$("thresh"), threshVal=$("threshVal");
+
+/* ===================== State ===================== */
+let handLandmarker=null, running=false, lastVideoTime=-1, lastResults=null;
+let frameTimes=[];
+let gestures=[];            // [{id, name, samples:[[...]]}]
+let threshold=0.40;
+let recording=null;         // {id, until}
+let idSeq=1;                // next gesture id
+let playback=null;          // {id, name, frames, idx, last, fps} or null
+let actionsEnabled=false;   // master toggle for firing actions
+let helperOnline=false;     // helper /health reachable
+// action debounce state machine
+let heldName=null, heldSince=0, firedFor=null;
+// theremin
+let thereminOn=false, snapToScale=false;
+let pitchLabel="Right", volLabel="Left";
+let audioCtx=null, osc=null, masterGain=null, lastFreq=FMIN, thereminState=null;
+// conductor
+let conductorOn=false, conductorState=null, song=null, songLoaded=false;
+let lastPos=null, lastMotionT=0, motionBuf=[], curVol=0, curRate=1;
+// analyzed song tempo curve
+let songTempo=null;      // [{t, bpm}] across the whole track
+let tempoAnalyzing=false, tempoError=null, tempoBpmMin=0, tempoBpmMax=0;
+let userTrace=[], lastTraceT=0;   // live {t, bpm} of the user's effective tempo
+
+/* ===================== Model load ===================== */
+const MODEL_URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const WASM_URL="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+
+(async function init(){
+  loadGestures();
+  renderGestures();
+
+  const watchdog=setTimeout(()=>{
+    if(!handLandmarker) showError(
+      "Still loading after a while — likely a network/CDN issue or a blocked request.\n\n"+
+      "• Check your internet connection (the model + runtime download from a CDN on first load).\n"+
+      "• Open DevTools → Console to see the underlying error.\n"+
+      "• Corporate proxies/ad-blockers can block cdn.jsdelivr.net or storage.googleapis.com.");
+  }, 30000);
+
+  let vision;
+  try {
+    statusEl.textContent="Downloading runtime…";
+    vision = await FilesetResolver.forVisionTasks(WASM_URL);
+  } catch(e){
+    clearTimeout(watchdog);
+    console.error("FilesetResolver failed:", e);
+    showError("Failed to load the MediaPipe runtime from the CDN:\n"+e.message+
+      "\n\nCheck your connection / that cdn.jsdelivr.net isn't blocked, then reload.");
+    return;
+  }
+
+  // Try GPU first; the GPU delegate can hang/fail on some setups, so fall back to CPU.
+  // GPU init can *hang* (not throw), so race it against a timeout to force the fallback.
+  const withTimeout=(p,ms)=>Promise.race([p,
+    new Promise((_,rej)=>setTimeout(()=>rej(new Error("init timed out after "+ms+"ms")),ms))]);
+  for (const delegate of ["GPU","CPU"]) {
+    try {
+      statusEl.textContent=`Loading model (${delegate})…`;
+      const create=HandLandmarker.createFromOptions(vision, {
+        baseOptions:{ modelAssetPath: MODEL_URL, delegate },
+        runningMode:"VIDEO", numHands:NUM_HANDS,
+      });
+      handLandmarker = await (delegate==="GPU" ? withTimeout(create, 12000) : create);
+      clearTimeout(watchdog);
+      startBtn.disabled=false; startBtn.textContent="Start Camera";
+      statusEl.textContent=`Model ready (${delegate}) — click Start Camera.`;
+      return;
+    } catch(e){
+      console.error(`HandLandmarker init failed on ${delegate}:`, e);
+      if (delegate==="CPU"){
+        clearTimeout(watchdog);
+        showError("Failed to initialize the hand model:\n"+e.message+
+          "\n\nSee DevTools → Console for details.");
+      }
+    }
+  }
+})();
+
+/* ===================== Camera ===================== */
+startBtn.addEventListener("click", async ()=>{
+  if(running){ stop(); return; }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ width:{ideal:1280}, height:{ideal:720} }, audio:false });
+    video.srcObject=stream; await video.play();
+    sizeCanvases(); running=true;
+    startBtn.textContent="Stop Camera"; statusEl.textContent="Tracking…";
+    errorEl.style.display="none";
+  }catch(e){
+    showError("Could not access the webcam: "+e.message+
+      "\n\nServe over http://localhost or https:// (file:// blocks the camera) and grant permission.");
+  }
+});
+function stop(){
+  running=false; const s=video.srcObject; if(s) s.getTracks().forEach(t=>t.stop());
+  video.srcObject=null; octx.clearRect(0,0,overlay.width,overlay.height);
+  if(!playback) clearSkeleton();
+  startBtn.textContent="Start Camera"; statusEl.textContent="Stopped."; recording=null; recBadge.style.display="none";
+}
+window.addEventListener("resize",()=>{ if(running) sizeCanvases(); });
+function sizeCanvases(){
+  const w=video.videoWidth||1280, h=video.videoHeight||720;
+  overlay.width=w; overlay.height=h; skeleton.width=w; skeleton.height=h;
+}
+
+/* ===================== Render loop (always on) =====================
+   A single loop drives both live tracking and playback so they never
+   fight over the canvas. */
+function master(){
+  requestAnimationFrame(master);
+  const now=performance.now();
+  if(running && video.readyState>=2){
+    if(video.currentTime!==lastVideoTime){
+      lastVideoTime=video.currentTime;
+      lastResults=handLandmarker.detectForVideo(video, now);
+      frameTimes.push(now); while(frameTimes.length>30) frameTimes.shift();
+      handleRecording(now, lastResults);
+    }
+    draw(lastResults);          // left overlay + (right skeleton when !playback)
+  }
+  if(playback) drawPlayback(now); // owns the right panel while active
+}
+function fps(){ if(frameTimes.length<2) return 0;
+  const span=frameTimes.at(-1)-frameTimes[0]; return span>0?(frameTimes.length-1)/(span/1000):0; }
+
+const CONNECTIONS = HandLandmarker.HAND_CONNECTIONS;
+
+function draw(results){
+  const liveSkeleton=!playback;   // playback takes over the right panel
+  octx.clearRect(0,0,overlay.width,overlay.height);
+  octx.drawImage(video,0,0,overlay.width,overlay.height);
+  if(liveSkeleton) clearSkeleton();
+  handStatsEl.innerHTML=""; fpsEl.textContent=fps().toFixed(0)+" FPS";
+
+  // Conductor mode: draw hands, drive song play/pause + tempo from motion.
+  if(conductorOn){
+    // hand joints / wrist pose are hidden in conductor mode for a clean view
+    updateConductor(results);
+    drawConductorHUD(octx,overlay);
+    drawSongTempoGraph(sctx,skeleton);     // right panel: song tempo + your pace
+    return;
+  }
+
+  // Theremin mode takes over: draw hands, drive audio, show HUD, skip gestures.
+  if(thereminOn){
+    if(results?.landmarks){
+      results.landmarks.forEach((lm,i)=>{
+        const label=results.handednesses?.[i]?.[0]?.categoryName||null;
+        const color=(label&&COLORS[label])||FALLBACK[i%2];
+        drawHand(octx,overlay,lm,color);
+        if(liveSkeleton) drawHand(sctx,skeleton,lm,color);
+      });
+    }
+    updateTheremin(results);
+    drawThereminHUD(octx,overlay);
+    return;
+  }
+
+  // reset live flags
+  const liveNames=new Set();
+  const confByName=new Map();   // matched gesture -> best confidence this frame
+
+  if(!results||!results.landmarks||results.landmarks.length===0){
+    handStatsEl.innerHTML='<div style="color:#9ca3af">No hands detected</div>';
+    updateLiveRows(liveNames); updateActions(confByName); return;
+  }
+
+  results.landmarks.forEach((lm,i)=>{
+    const label=results.handednesses?.[i]?.[0]?.categoryName||null;
+    const color=(label&&COLORS[label])||FALLBACK[i%2];
+    drawHand(octx,overlay,lm,color);
+    if(liveSkeleton) drawHand(sctx,skeleton,lm,color);
+
+    // classify
+    const feat=landmarksToFeature(lm);
+    const res=classify(feat);
+    const labelText = res.name ? `${res.name}  ${Math.round(res.conf*100)}%` : `no match  ${Math.round(res.conf*100)}%`;
+    if(res.name){ liveNames.add(res.name); confByName.set(res.name, Math.max(confByName.get(res.name)||0, res.conf)); }
+    drawGestureLabel(octx,overlay,lm,color,labelText,!!res.name);
+    if(liveSkeleton) drawGestureLabel(sctx,skeleton,lm,color,labelText,!!res.name);
+
+    // numeric readout
+    const w=lm[WRIST]; const px=(w.x*overlay.width).toFixed(0), py=(w.y*overlay.height).toFixed(0);
+    const name=label?label+" hand":"Hand "+(i+1);
+    const row=document.createElement("div");
+    row.innerHTML=`<span class="swatch" style="background:${color}"></span>${name} — wrist x:${px} y:${py}`;
+    handStatsEl.appendChild(row);
+  });
+
+  updateLiveRows(liveNames);
+  updateActions(confByName);
+}
+function clearSkeleton(){ sctx.fillStyle="#000"; sctx.fillRect(0,0,skeleton.width,skeleton.height); }
+
+function drawHand(ctx,canvas,lm,color){
+  const W=canvas.width,H=canvas.height, toPx=p=>[p.x*W,p.y*H];
+  ctx.strokeStyle=color; ctx.lineWidth=Math.max(2,W/320); ctx.lineCap="round";
+  for(const c of CONNECTIONS){ const[a,b]=[toPx(lm[c.start]),toPx(lm[c.end])];
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke(); }
+  const r=Math.max(3,W/220); ctx.fillStyle=color;
+  for(let j=0;j<lm.length;j++){ if(j===WRIST) continue; const[x,y]=toPx(lm[j]);
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill(); }
+  const[wx,wy]=toPx(lm[WRIST]); ctx.fillStyle=WRIST_COLOR;
+  ctx.beginPath(); ctx.arc(wx,wy,r*2.6,0,Math.PI*2); ctx.fill();
+}
+function drawGestureLabel(ctx,canvas,lm,color,text,matched){
+  const W=canvas.width,H=canvas.height;
+  const wx=lm[WRIST].x*W, wy=lm[WRIST].y*H;
+  const fs=Math.max(18,W/34); ctx.font=`700 ${fs}px -apple-system,Segoe UI,Roboto,sans-serif`;
+  ctx.textAlign="center"; ctx.textBaseline="bottom";
+  const y=wy+fs*2.2, tw=ctx.measureText(text).width;
+  ctx.fillStyle="rgba(0,0,0,.6)";
+  roundRect(ctx, wx-tw/2-10, y-fs-8, tw+20, fs+14, 8); ctx.fill();
+  ctx.fillStyle=matched?color:"#9ca3af"; ctx.fillText(text,wx,y);
+}
+function roundRect(ctx,x,y,w,h,r){ ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+/* ===================== Playback =====================
+   Reconstruct drawable points from a stored feature vector (wrist=origin),
+   fit-and-center them in the right panel, replay frames on a loop. */
+function featureToPoints(vec){
+  const pts=[[0,0]];                       // wrist (origin)
+  for(let i=0;i<vec.length;i+=2) pts.push([vec[i], vec[i+1]]);
+  return pts;                              // 21 points in canonical space
+}
+function drawPose(ctx,canvas,pts,color){
+  const W=canvas.width,H=canvas.height;
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const[x,y] of pts){ minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y); }
+  const spanX=Math.max(maxX-minX,1e-3), spanY=Math.max(maxY-minY,1e-3);
+  const scale=Math.min(W/spanX,H/spanY)*0.5;     // fit ~50% of the panel
+  const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+  const toPx=([x,y])=>[W/2+(x-cx)*scale, H/2+(y-cy)*scale];
+  ctx.strokeStyle=color; ctx.lineWidth=Math.max(2,W/320); ctx.lineCap="round";
+  for(const c of CONNECTIONS){ const a=toPx(pts[c.start]),b=toPx(pts[c.end]);
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke(); }
+  const r=Math.max(3,W/220); ctx.fillStyle=color;
+  for(let j=0;j<pts.length;j++){ if(j===WRIST) continue; const[x,y]=toPx(pts[j]);
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill(); }
+  const[wx,wy]=toPx(pts[WRIST]); ctx.fillStyle=WRIST_COLOR;
+  ctx.beginPath(); ctx.arc(wx,wy,r*2.6,0,Math.PI*2); ctx.fill();
+}
+function drawPlayback(now){
+  const fr=playback.frames;
+  if(now-playback.last >= 1000/playback.fps){ playback.last=now; playback.idx=(playback.idx+1)%fr.length; }
+  clearSkeleton();
+  drawPose(sctx, skeleton, featureToPoints(fr[playback.idx]), COLORS.Left);
+  // banner
+  const W=skeleton.width; const fs=Math.max(18,W/34);
+  const txt=`▶ ${playback.name}  ${playback.idx+1}/${fr.length}`;
+  sctx.font=`700 ${fs}px -apple-system,Segoe UI,Roboto,sans-serif`;
+  sctx.textAlign="center"; sctx.textBaseline="top";
+  const tw=sctx.measureText(txt).width;
+  sctx.fillStyle="rgba(0,0,0,.6)"; roundRect(sctx, W/2-tw/2-12, 14, tw+24, fs+16, 8); sctx.fill();
+  sctx.fillStyle="#fff"; sctx.fillText(txt, W/2, 22);
+}
+function startPlayback(id){
+  const g=gestures.find(x=>x.id===id);
+  if(!g||g.samples.length===0) return;
+  if(playback && playback.id===id){ stopPlayback(); return; }   // toggle off
+  playback={ id, name:g.name, frames:g.samples, idx:0, last:0, fps:24 };
+  renderGestures();
+}
+function stopPlayback(){ playback=null; renderGestures(); if(!running) clearSkeleton(); }
+
+/* ===================== Actions (gesture -> media) =====================
+   Fire the primary gesture's action once it's held ~HOLD_MS; re-arm only
+   after the primary changes. Guarded by the master toggle. */
+function updateActions(confByName){
+  const now=performance.now();
+  // primary = highest-confidence matched gesture this frame (or null)
+  let primary=null, best=-1;
+  for(const [n,c] of confByName){ if(c>best){ best=c; primary=n; } }
+  if(primary!==heldName){ heldName=primary; heldSince=now; }
+  if(heldName===null){ firedFor=null; return; }
+  if(now-heldSince>=HOLD_MS && firedFor!==heldName){
+    firedFor=heldName;
+    if(actionsEnabled) fireAction(heldName);
+  }
+}
+function fireAction(gestureName){
+  const g=gestures.find(x=>x.name===gestureName);
+  const action=g?.action||"none";
+  if(action==="none") return;
+  showToast(`${gestureName} → ${ACTION_LABEL[action]||action}`);
+  // fire-and-forget; helper may be offline — that's fine.
+  fetch(`${HELPER}/action?name=${encodeURIComponent(action)}`).catch(()=>{});
+}
+
+let toastTimer=null;
+function showToast(text){
+  const el=$("toast"); el.textContent=text; el.style.opacity="1";
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>{ el.style.opacity="0"; }, 1400);
+}
+
+/* helper health polling */
+async function pollHelper(){
+  try{
+    const r=await fetch(`${HELPER}/health`,{cache:"no-store"});
+    const j=await r.json(); helperOnline=true;
+    setHelperStatus(true, j.media!==false);
+  }catch{ helperOnline=false; setHelperStatus(false, false); }
+}
+function setHelperStatus(online, media){
+  const el=$("helperStatus"); if(!el) return;
+  if(online){ el.innerHTML=`<span class="sdot on"></span>Helper connected${media?"":" (no media support)"}`; }
+  else { el.innerHTML=`<span class="sdot"></span>Helper offline`; }
+}
+
+/* ===================== Theremin =====================
+   Right hand height -> pitch (C3–C6, continuous or scale-snapped),
+   left hand height -> volume. Pure Web Audio. */
+function ensureAudio(){
+  if(audioCtx) return;
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  osc=audioCtx.createOscillator(); osc.type="sine"; osc.frequency.value=FMIN;
+  masterGain=audioCtx.createGain(); masterGain.gain.value=0;
+  osc.connect(masterGain).connect(audioCtx.destination); osc.start();
+}
+async function toggleTheremin(){
+  thereminOn=!thereminOn;
+  const btn=$("thereminBtn");
+  if(thereminOn){
+    turnConductorOff();        // modes are mutually exclusive
+    ensureAudio();
+    if(audioCtx.state==="suspended") await audioCtx.resume();
+    btn.textContent="🎵 Theremin: On"; btn.classList.add("primary");
+    $("thereminCtrls").style.display="inline-flex";
+    statusEl.textContent = running ? "Theremin — raise both hands." : "Start the camera to play.";
+  } else {
+    btn.textContent="🎵 Theremin: Off"; btn.classList.remove("primary");
+    $("thereminCtrls").style.display="none";
+    if(masterGain) masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+    thereminState=null;
+  }
+}
+function updateTheremin(results){
+  ensureAudio();
+  const t=audioCtx.currentTime;
+  let pitchY=null, volY=null;
+  if(results?.landmarks){
+    results.landmarks.forEach((lm,i)=>{
+      const label=results.handednesses?.[i]?.[0]?.categoryName;
+      if(label===pitchLabel && pitchY===null) pitchY=lm[WRIST].y;
+      else if(label===volLabel && volY===null) volY=lm[WRIST].y;
+    });
+  }
+  let freq=lastFreq, noteName="—";
+  if(pitchY!==null){
+    const h=clamp(1-pitchY,0,1);
+    freq=FMIN*Math.pow(FMAX/FMIN,h);
+    if(snapToScale){ const q=snapFreq(freq); freq=q.freq; noteName=q.name; }
+    else noteName=freqToName(freq);
+    lastFreq=freq;
+    osc.frequency.setTargetAtTime(freq, t, 0.03);
+  }
+  // both hands required to sound: pitch hand gates, volume hand sets loudness
+  let vol=0;
+  if(pitchY!==null && volY!==null) vol=clamp(1-volY,0,1);
+  masterGain.gain.setTargetAtTime(vol*0.3, t, 0.03);   // 0.3 = headroom
+  thereminState={ freq, noteName, vol, pitchY, volY };
+}
+function drawThereminHUD(ctx,canvas){
+  const W=canvas.width,H=canvas.height, s=thereminState||{};
+  const pad=Math.max(20,W*0.025), barW=Math.max(14,W*0.013), barH=H*0.6, barY=H*0.2;
+  const track=(x)=>{ ctx.fillStyle="rgba(255,255,255,.15)"; roundRect(ctx,x,barY,barW,barH,barW/2); ctx.fill(); };
+  // volume meter (left)
+  track(pad);
+  const vh=barH*(s.vol||0);
+  ctx.fillStyle="#22c55e"; roundRect(ctx,pad,barY+barH-vh,barW,Math.max(vh,0.001),barW/2); ctx.fill();
+  // pitch ladder (right)
+  const px=W-pad-barW; track(px);
+  if(snapToScale){
+    const mMin=SCALE[0], mMax=SCALE[SCALE.length-1];
+    ctx.strokeStyle="rgba(255,255,255,.35)"; ctx.lineWidth=2;
+    for(const m of SCALE){ const y=barY+barH*(1-(m-mMin)/(mMax-mMin));
+      ctx.beginPath(); ctx.moveTo(px-7,y); ctx.lineTo(px+barW+7,y); ctx.stroke(); }
+  }
+  if(s.pitchY!=null){ const y=barY+barH*(1-clamp(1-s.pitchY,0,1));
+    ctx.fillStyle="#3b82f6"; ctx.beginPath(); ctx.arc(px+barW/2,y,barW*1.1,0,Math.PI*2); ctx.fill(); }
+  // labels
+  ctx.fillStyle="#9ca3af"; ctx.textAlign="center"; ctx.textBaseline="top";
+  ctx.font=`600 ${Math.max(12,W/70)}px sans-serif`;
+  ctx.fillText("VOL",pad+barW/2,barY+barH+8); ctx.fillText("PITCH",px+barW/2,barY+barH+8);
+  // note + Hz + mode
+  ctx.fillStyle="#fff"; ctx.font=`800 ${Math.max(40,W/13)}px sans-serif`;
+  ctx.fillText(s.noteName||"—", W/2, pad);
+  ctx.fillStyle="#9ca3af"; ctx.font=`600 ${Math.max(16,W/46)}px sans-serif`;
+  ctx.fillText(`${s.freq?s.freq.toFixed(1)+" Hz":""}   ·   ${snapToScale?"scale":"continuous"}`, W/2, pad+Math.max(48,W/11));
+  if(!s.vol){
+    ctx.fillStyle="rgba(255,255,255,.65)"; ctx.font=`600 ${Math.max(14,W/52)}px sans-serif`;
+    ctx.fillText(`${pitchLabel} hand = pitch · ${volLabel} hand = volume (raise both)`, W/2, H-pad-Math.max(14,W/52));
+  }
+}
+
+/* ===================== Conductor =====================
+   Hand motion gates play/pause and drives tempo of a user-loaded song. */
+function loadSong(file){
+  if(!file){ return; }
+  if(!file.type.startsWith("audio")){ statusEl.textContent="Please choose an audio file."; return; }
+  if(song.src) URL.revokeObjectURL(song.src);
+  song.src=URL.createObjectURL(file);
+  song.loop=true; song.preservesPitch=true; song.webkitPreservesPitch=true;
+  song.load(); songLoaded=true;
+  $("songName").textContent=file.name;
+  statusEl.textContent="Loaded: "+file.name+(running?" — move your hands to play.":" — start the camera.");
+  // reset tempo state and analyze the track's tempo over time
+  songTempo=null; tempoError=null; userTrace=[]; lastTraceT=0;
+  analyzeSongTempo(file);
+}
+function resetConductor(){ lastPos=null; motionBuf=[]; curVol=0; curRate=1; userTrace=[]; lastTraceT=0; }
+function handMotion(results, now){
+  // max wrist speed (normalized units/sec) across hands.
+  const dt=lastMotionT? (now-lastMotionT)/1000 : 0; lastMotionT=now;
+  const pos={};
+  let inst=0;
+  if(results?.landmarks){
+    results.landmarks.forEach((lm,i)=>{
+      const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
+      const w=lm[WRIST]; pos[label]=[w.x,w.y];
+      if(lastPos && lastPos[label] && dt>0){
+        const dx=w.x-lastPos[label][0], dy=w.y-lastPos[label][1];
+        inst=Math.max(inst, Math.hypot(dx,dy)/dt);
+      }
+    });
+  }
+  lastPos=pos;
+  // Moving average over MOTION_WINDOW ms: a full stroke averages to a steady
+  // value, so tempo stops pulsing within each wave.
+  motionBuf.push({ t:now, v:inst });
+  while(motionBuf.length && now-motionBuf[0].t>MOTION_WINDOW) motionBuf.shift();
+  let sum=0; for(const s of motionBuf) sum+=s.v;
+  return motionBuf.length ? sum/motionBuf.length : 0;
+}
+function updateConductor(results){
+  const now=performance.now();
+  const motion=handMotion(results, now);
+  const moving=motion>MOTION_MIN;
+  const mapped=RATE_MIN+(RATE_MAX-RATE_MIN)*clamp((motion-MOTION_MIN)/(MOTION_MAX-MOTION_MIN),0,1);
+  curVol  += ((moving?1:0)-curVol)*EASE;
+  curRate += ((moving?mapped:STOP_RATE)-curRate)*RATE_EASE;   // progressive tempo
+  if(songLoaded){
+    song.volume=clamp(curVol,0,1);
+    song.playbackRate=clamp(curRate,0.25,2);
+    if(moving && song.paused){ song.play().catch(()=>{}); }
+    else if(!moving && curVol<0.02 && !song.paused){ song.pause(); }
+  }
+  // record the user's effective tempo against the song timeline
+  if(songLoaded && curVol>0.02){
+    const ct=song.currentTime;
+    if(ct<lastTraceT-0.2) userTrace=[];        // looped/seeked backward → restart trace
+    lastTraceT=ct;
+    const sb=bpmAt(ct);
+    if(sb!=null){ userTrace.push({ t:ct, bpm:sb*curRate }); if(userTrace.length>4000) userTrace.shift(); }
+  }
+  conductorState={ moving, rate:curRate, motion, vol:curVol };
+}
+function fmtTime(s){ if(!isFinite(s)) return "0:00"; const m=Math.floor(s/60), ss=Math.floor(s%60); return m+":"+String(ss).padStart(2,"0"); }
+function drawConductorHUD(ctx,canvas){
+  const W=canvas.width,H=canvas.height, s=conductorState||{};
+  const pad=Math.max(20,W*0.025);
+  if(!songLoaded){
+    ctx.fillStyle="rgba(0,0,0,.55)"; roundRect(ctx,W*0.5-W*0.34,H*0.42,W*0.68,H*0.16,14); ctx.fill();
+    ctx.fillStyle="#fff"; ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.font=`700 ${Math.max(18,W/40)}px sans-serif`;
+    ctx.fillText("Drop an audio file here, or click “Load song”", W/2, H*0.5);
+    return;
+  }
+  // motion meter (left)
+  const barW=Math.max(14,W*0.013), barH=H*0.6, barY=H*0.2;
+  ctx.fillStyle="rgba(255,255,255,.15)"; roundRect(ctx,pad,barY,barW,barH,barW/2); ctx.fill();
+  const mh=barH*clamp((s.motion||0)/MOTION_MAX,0,1);
+  ctx.fillStyle="#a855f7"; roundRect(ctx,pad,barY+barH-mh,barW,Math.max(mh,0.001),barW/2); ctx.fill();
+  // threshold tick
+  const ty=barY+barH*(1-clamp(MOTION_MIN/MOTION_MAX,0,1));
+  ctx.strokeStyle="rgba(255,255,255,.5)"; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(pad-6,ty); ctx.lineTo(pad+barW+6,ty); ctx.stroke();
+  ctx.fillStyle="#9ca3af"; ctx.textAlign="center"; ctx.textBaseline="top";
+  ctx.font=`600 ${Math.max(12,W/70)}px sans-serif`; ctx.fillText("MOTION",pad+barW/2,barY+barH+8);
+  // status + tempo
+  ctx.textAlign="center"; ctx.textBaseline="top";
+  ctx.fillStyle=s.moving?"#22c55e":"#9ca3af"; ctx.font=`800 ${Math.max(34,W/15)}px sans-serif`;
+  ctx.fillText(s.moving?"▶ Playing":"⏸ Paused", W/2, pad);
+  ctx.fillStyle="#9ca3af"; ctx.font=`600 ${Math.max(16,W/46)}px sans-serif`;
+  ctx.fillText(`Tempo ×${(s.rate||1).toFixed(2)}`, W/2, pad+Math.max(44,W/12));
+  // song name + time
+  ctx.fillStyle="rgba(255,255,255,.75)"; ctx.font=`600 ${Math.max(13,W/60)}px sans-serif`;
+  const nm=$("songName").textContent;
+  ctx.fillText(`${nm}   ${fmtTime(song.currentTime)} / ${fmtTime(song.duration)}`, W/2, H-pad-Math.max(13,W/60));
+}
+function centerMsg(ctx,W,H,msg){
+  ctx.fillStyle="rgba(255,255,255,.7)"; ctx.textAlign="center"; ctx.textBaseline="middle";
+  ctx.font=`700 ${Math.max(16,W/40)}px sans-serif`; ctx.fillText(msg,W/2,H/2);
+}
+function bpmAt(t){
+  if(!songTempo||!songTempo.length) return null;
+  if(t<=songTempo[0].t) return songTempo[0].bpm;
+  for(let i=1;i<songTempo.length;i++){
+    if(t<=songTempo[i].t){ const a=songTempo[i-1], b=songTempo[i];
+      const f=(t-a.t)/((b.t-a.t)||1); return a.bpm+(b.bpm-a.bpm)*f; }
+  }
+  return songTempo[songTempo.length-1].bpm;
+}
+// Right panel: analyzed Song tempo (reference) with the user's effective tempo overlaid.
+function drawSongTempoGraph(ctx,canvas){
+  const W=canvas.width,H=canvas.height;
+  ctx.fillStyle="#000"; ctx.fillRect(0,0,W,H);
+  const m=Math.max(40,W*0.06), gx=m, gy=m, gw=W-2*m, gh=H-2*m;
+  ctx.fillStyle="#fff"; ctx.textAlign="left"; ctx.textBaseline="top"; ctx.font=`700 ${Math.max(13,W/55)}px sans-serif`;
+  ctx.fillText("Tempo (BPM) — scrolling", gx, gy-Math.max(20,W/45));
+  if(tempoAnalyzing){ centerMsg(ctx,W,H,"Analyzing tempo…"); return; }
+  if(!songLoaded){ centerMsg(ctx,W,H,"Load a song to analyze its tempo"); return; }
+  if(tempoError || !songTempo || songTempo.length<2){ centerMsg(ctx,W,H,"Tempo analysis unavailable"); return; }
+
+  // Guitar-Hero style: a zoomed window scrolls past a fixed "now" line.
+  const PAST=3, FUTURE=6;                              // seconds shown behind / ahead
+  const now=isFinite(song.currentTime)?song.currentTime:0;
+  const winStart=now-PAST, winSpan=PAST+FUTURE;
+  const lo=Math.max(0, Math.floor(tempoBpmMin*0.7/10)*10);
+  const hi=Math.ceil(tempoBpmMax*1.4/10)*10 || (lo+40);
+  const xOf=t=>gx+gw*((t-winStart)/winSpan);
+  const yOf=b=>gy+gh*(1-clamp((b-lo)/((hi-lo)||1),0,1));
+  const nowX=xOf(now);
+
+  // BPM gridlines + labels
+  ctx.strokeStyle="rgba(255,255,255,.12)"; ctx.lineWidth=1;
+  const stepB=Math.max(10,Math.round((hi-lo)/4/10)*10);
+  ctx.font=`600 ${Math.max(11,W/80)}px sans-serif`;
+  for(let b=lo;b<=hi;b+=stepB){ const y=yOf(b);
+    ctx.beginPath(); ctx.moveTo(gx,y); ctx.lineTo(gx+gw,y); ctx.stroke();
+    ctx.fillStyle="#9ca3af"; ctx.textAlign="right"; ctx.textBaseline="middle"; ctx.fillText(b+"",gx-6,y); }
+
+  // scrolling content clipped to the plot area
+  ctx.save();
+  ctx.beginPath(); ctx.rect(gx,gy,gw,gh); ctx.clip();
+  // shade the "upcoming" region (right of now)
+  ctx.fillStyle="rgba(56,189,248,.06)"; ctx.fillRect(nowX,gy,gx+gw-nowX,gh);
+  // Song reference line
+  ctx.strokeStyle="#38bdf8"; ctx.lineWidth=Math.max(2,W/300); ctx.lineJoin="round"; ctx.beginPath();
+  let s1=false;
+  for(const p of songTempo){ if(p.t<winStart-1||p.t>now+FUTURE+1) continue;
+    const x=xOf(p.t),y=yOf(p.bpm); s1?ctx.lineTo(x,y):(ctx.moveTo(x,y),s1=true); }
+  ctx.stroke();
+  // You (effective) trail — only up to now
+  if(userTrace.length>1){
+    ctx.strokeStyle="#a855f7"; ctx.lineWidth=Math.max(2,W/280); ctx.beginPath();
+    let s2=false;
+    for(const p of userTrace){ if(p.t<winStart-1) continue;
+      const x=xOf(p.t),y=yOf(p.bpm); s2?ctx.lineTo(x,y):(ctx.moveTo(x,y),s2=true); }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // fixed "now" strike line + current markers
+  ctx.strokeStyle="rgba(255,255,255,.9)"; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(nowX,gy-4); ctx.lineTo(nowX,gy+gh+4); ctx.stroke();
+  const sb=bpmAt(now);
+  if(sb!=null){
+    ctx.fillStyle="#38bdf8"; ctx.beginPath(); ctx.arc(nowX,yOf(sb),Math.max(4,W/210),0,Math.PI*2); ctx.fill();
+    const eff=sb*(curRate||1);
+    ctx.fillStyle="#a855f7"; ctx.beginPath(); ctx.arc(nowX,yOf(clamp(eff,lo,hi)),Math.max(4.5,W/180),0,Math.PI*2); ctx.fill();
+    const dev=(curRate||1)-1, verdict=Math.abs(dev)<0.03?"on tempo":(dev>0?"rushing":"dragging");
+    const vcol=Math.abs(dev)<0.03?"#22c55e":(dev>0?"#f59e0b":"#60a5fa");
+    ctx.textAlign="left"; ctx.textBaseline="bottom"; ctx.font=`700 ${Math.max(13,W/52)}px sans-serif`;
+    const pre=`you ${Math.round(eff)} vs song ${Math.round(sb)} BPM — `;
+    ctx.fillStyle="#fff"; ctx.fillText(pre, gx, gy+gh+Math.max(26,W/34));
+    ctx.fillStyle=vcol; ctx.fillText(verdict, gx+ctx.measureText(pre).width, gy+gh+Math.max(26,W/34));
+  }
+  // time ticks (relative)
+  ctx.fillStyle="#9ca3af"; ctx.textAlign="center"; ctx.textBaseline="top"; ctx.font=`600 ${Math.max(11,W/85)}px sans-serif`;
+  ctx.fillText("now", nowX, gy+gh+4);
+  ctx.fillText(`+${FUTURE}s`, gx+gw, gy+gh+4);
+  if(nowX-gx>24) ctx.fillText(`-${PAST}s`, gx, gy+gh+4);
+  // legend
+  ctx.textAlign="left"; ctx.textBaseline="top"; ctx.font=`700 ${Math.max(12,W/70)}px sans-serif`;
+  ctx.fillStyle="#38bdf8"; ctx.fillText("■ Song", gx+gw-W*0.18, gy);
+  ctx.fillStyle="#a855f7"; ctx.fillText("■ You", gx+gw-W*0.18, gy+Math.max(16,W/55));
+}
+
+/* ---- Offline tempo analysis (tempogram) ---- */
+const HOP=1024, WIN_SEC=6, STEP_SEC=1, BPM_MIN=50, BPM_MAX=180, SMOOTH_WIN=5;
+async function analyzeSongTempo(file){
+  songTempo=null; tempoError=null; tempoAnalyzing=true;
+  try{
+    const buf=await file.arrayBuffer();
+    const ac=new (window.AudioContext||window.webkitAudioContext)();
+    const audio=await ac.decodeAudioData(buf);
+    ac.close();
+    const ch=mixMono(audio);
+    const { env, fps }=onsetEnvelope(ch, audio.sampleRate);
+    let curve=tempogram(env, fps);
+    curve=medianSmooth(curve, SMOOTH_WIN);
+    if(curve.length<2) throw new Error("not enough audio");
+    const bs=curve.map(p=>p.bpm);
+    tempoBpmMin=Math.min(...bs); tempoBpmMax=Math.max(...bs);
+    songTempo=curve;
+  }catch(e){ tempoError=e.message||String(e); console.error("tempo analysis:",e); }
+  tempoAnalyzing=false;
+}
+function mixMono(audio){
+  const n=audio.length, out=new Float32Array(n), chs=audio.numberOfChannels;
+  for(let c=0;c<chs;c++){ const d=audio.getChannelData(c); for(let i=0;i<n;i++) out[i]+=d[i]/chs; }
+  return out;
+}
+function onsetEnvelope(ch, sr){
+  const n=Math.floor(ch.length/HOP), energy=new Float32Array(n);
+  for(let i=0;i<n;i++){ let s=0; const base=i*HOP;
+    for(let j=0;j<HOP;j++){ const v=ch[base+j]; s+=v*v; } energy[i]=Math.sqrt(s/HOP); }
+  const env=new Float32Array(n);
+  for(let i=1;i<n;i++) env[i]=Math.max(0, energy[i]-energy[i-1]);  // half-wave-rectified flux
+  return { env, fps: sr/HOP };
+}
+function tempogram(env, fps){
+  const win=Math.round(WIN_SEC*fps), step=Math.max(1,Math.round(STEP_SEC*fps));
+  const lagMin=Math.floor(60*fps/BPM_MAX), lagMax=Math.ceil(60*fps/BPM_MIN);
+  const out=[];
+  for(let start=0; start+win<=env.length; start+=step){
+    let bestLag=lagMin, bestVal=-1;
+    for(let lag=lagMin; lag<=lagMax; lag++){
+      let sum=0; for(let i=start+lag; i<start+win; i++) sum+=env[i]*env[i-lag];
+      const val=sum/(win-lag);
+      if(val>bestVal){ bestVal=val; bestLag=lag; }
+    }
+    out.push({ t:(start+win/2)/fps, bpm: 60*fps/bestLag });
+  }
+  return out;
+}
+function medianSmooth(arr, win){
+  if(arr.length<3) return arr;
+  const half=win>>1, out=arr.map(p=>({...p}));
+  for(let i=0;i<arr.length;i++){
+    const a=[]; for(let j=Math.max(0,i-half); j<=Math.min(arr.length-1,i+half); j++) a.push(arr[j].bpm);
+    a.sort((x,y)=>x-y); out[i].bpm=a[a.length>>1];
+  }
+  return out;
+}
+function enterConductorUI(){
+  $("legend").style.display="none";                  // hide Hand Joints / Wrist Pose labels
+  $("drawerTitle").textContent="Settings";
+  $("gestureHeadCtrls").style.display="none";
+  $("drawerBody").style.display="none";
+  $("settingsBody").style.display="block";
+  $("drawer").classList.remove("collapsed");
+}
+function exitConductorUI(){
+  $("legend").style.display="";
+  $("drawerTitle").textContent="Gestures";
+  $("gestureHeadCtrls").style.display="contents";
+  $("drawerBody").style.display="";
+  $("settingsBody").style.display="none";
+}
+function toggleConductor(){
+  conductorOn=!conductorOn;
+  const btn=$("conductorBtn");
+  if(conductorOn){
+    if(thereminOn) turnTheraminOff();          // modes are mutually exclusive
+    btn.textContent="🎼 Conductor: On"; btn.classList.add("primary");
+    $("conductorCtrls").style.display="inline-flex";
+    enterConductorUI();
+    resetConductor();
+    statusEl.textContent = !songLoaded ? "Load a song to begin."
+      : (running ? "Wave a steady beat to begin." : "Start the camera.");
+  } else {
+    btn.textContent="🎼 Conductor: Off"; btn.classList.remove("primary");
+    $("conductorCtrls").style.display="none";
+    exitConductorUI();
+    if(song) song.pause();
+    conductorState=null;
+  }
+}
+function turnConductorOff(){
+  if(!conductorOn) return;
+  conductorOn=false; conductorState=null;
+  if(song) song.pause();
+  $("conductorBtn").textContent="🎼 Conductor: Off"; $("conductorBtn").classList.remove("primary");
+  $("conductorCtrls").style.display="none";
+  exitConductorUI();
+}
+function turnTheraminOff(){
+  if(!thereminOn) return;
+  thereminOn=false; thereminState=null;
+  $("thereminBtn").textContent="🎵 Theremin: Off"; $("thereminBtn").classList.remove("primary");
+  $("thereminCtrls").style.display="none";
+  if(masterGain) masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+}
+
+/* ===================== Feature extraction =====================
+   Translate to wrist, mirror-canonicalize (hand-agnostic),
+   rotate so wrist→middle-MCP points up, scale by that length. */
+function landmarksToFeature(lm){
+  const w=lm[WRIST];
+  let pts=lm.map(p=>[p.x-w.x, p.y-w.y]);
+  // mirror canonicalization via chirality sign (index-MCP x pinky-MCP)
+  const idx=pts[5], pky=pts[17];
+  if(idx[0]*pky[1]-idx[1]*pky[0] < 0) pts=pts.map(p=>[-p[0],p[1]]);
+  // rotation: align wrist→middleMCP (9) to point up (-y)
+  const mid=pts[9]; const ref=Math.hypot(mid[0],mid[1])||1e-6;
+  const rot=(-Math.PI/2)-Math.atan2(mid[1],mid[0]);
+  const c=Math.cos(rot), s=Math.sin(rot);
+  pts=pts.map(([x,y])=>[(x*c-y*s)/ref,(x*s+y*c)/ref]);
+  const v=[]; for(let i=1;i<pts.length;i++){ v.push(pts[i][0],pts[i][1]); }
+  return v;
+}
+function dist2(a,b){ let s=0; for(let i=0;i<a.length;i++){ const d=a[i]-b[i]; s+=d*d; } return s; }
+
+/* ===================== KNN classify =====================
+   Weighted vote -> relative confidence; absolute closeness gate.
+   conf = closeness * agreement, in [0,1]. */
+function classify(feat){
+  const all=[];
+  for(const g of gestures) for(const sm of g.samples) all.push({name:g.name, d2:dist2(feat,sm)});
+  if(all.length===0) return {name:null, conf:0};
+  all.sort((a,b)=>a.d2-b.d2);
+  const kk=Math.min(K, all.length);
+  const scores={}; let total=0, winSum=0, win=null;
+  const denom=2*SIGMA*SIGMA;
+  for(let i=0;i<kk;i++){ const n=all[i]; const wgt=Math.exp(-n.d2/denom);
+    scores[n.name]=(scores[n.name]||0)+wgt; total+=wgt; }
+  for(const n in scores){ if(scores[n]>winSum){ winSum=scores[n]; win=n; } }
+  const closeness=winSum/kk;             // 0..1 absolute similarity
+  const agreement=total>0?winSum/total:0; // 0..1 vote share
+  const conf=closeness*agreement;
+  if(conf<threshold) return {name:null, conf};
+  return {name:win, conf};
+}
+
+/* ===================== Recording ===================== */
+function startRecording(id){
+  if(!running){ statusEl.textContent="Start the camera first."; return; }
+  recording={ id, until: performance.now()+RECORD_MS };
+  recBadge.style.display="flex"; recCount.textContent="0";
+}
+function handleRecording(now,results){
+  if(!recording) return;
+  const g=gestures.find(x=>x.id===recording.id);
+  if(!g){ recording=null; recBadge.style.display="none"; return; }
+  if(results?.landmarks?.length){
+    if(g.samples.length<MAX_SAMPLES){
+      g.samples.push(landmarksToFeature(results.landmarks[0]));
+      recCount.textContent=String(g.samples.length);
+    }
+  }
+  if(now>=recording.until){
+    recording=null; recBadge.style.display="none";
+    saveGestures(); renderGestures();
+  }
+}
+
+/* ===================== Gesture CRUD ===================== */
+function addGesture(name){
+  name=name.trim(); if(!name) return;
+  if(gestures.some(g=>g.name.toLowerCase()===name.toLowerCase())){ alert("A gesture with that name already exists."); return; }
+  gestures.push({ id:idSeq++, name, samples:[], action:"none" });
+  saveGestures(); renderGestures();
+}
+function deleteGesture(id){ if(playback&&playback.id===id) playback=null; gestures=gestures.filter(g=>g.id!==id); saveGestures(); renderGestures(); if(!running) clearSkeleton(); }
+function renameGesture(id){
+  const g=gestures.find(x=>x.id===id); if(!g) return;
+  const n=prompt("Rename gesture:", g.name); if(n&&n.trim()){ g.name=n.trim(); saveGestures(); renderGestures(); }
+}
+function clearSamples(id){ const g=gestures.find(x=>x.id===id); if(g){ if(playback&&playback.id===id) playback=null; g.samples=[]; saveGestures(); renderGestures(); if(!running) clearSkeleton(); } }
+
+/* ===================== Rendering the table ===================== */
+function renderGestures(){
+  gestureCountEl.textContent=`${gestures.length} trained`;
+  rowsEl.innerHTML="";
+  if(gestures.length===0){
+    rowsEl.innerHTML='<tr><td colspan="5" class="empty">No gestures yet. Type a name and click “Add gesture”, then record samples while holding the pose.</td></tr>';
+    return;
+  }
+  for(const g of gestures){
+    const tr=document.createElement("tr"); tr.dataset.name=g.name;
+    const playing = playback && playback.id===g.id;
+    const noSamples = g.samples.length===0;
+    const opts = ACTIONS.map(([v,l])=>`<option value="${v}" ${g.action===v?"selected":""}>${l}</option>`).join("");
+    tr.innerHTML=`
+      <td class="gname">${escapeHtml(g.name)}</td>
+      <td><span class="pill">${g.samples.length}</span></td>
+      <td><select data-act="action">${opts}</select></td>
+      <td class="liveCell">—</td>
+      <td><div class="actions">
+        <button data-act="rec">● Record</button>
+        <button data-act="play" ${noSamples?"disabled":""} class="${playing?"primary":""}">${playing?"■ Stop":"▶ Play"}</button>
+        <button data-act="clear">Clear</button>
+        <button data-act="rename">Rename</button>
+        <button data-act="del" class="danger">Delete</button>
+      </div></td>`;
+    tr.querySelector('[data-act=rec]').onclick=()=>startRecording(g.id);
+    tr.querySelector('[data-act=play]').onclick=()=>startPlayback(g.id);
+    tr.querySelector('[data-act=action]').onchange=e=>{ g.action=e.target.value; saveGestures(); };
+    tr.querySelector('[data-act=clear]').onclick=()=>{ if(confirm(`Clear all samples for “${g.name}”?`)) clearSamples(g.id); };
+    tr.querySelector('[data-act=rename]').onclick=()=>renameGesture(g.id);
+    tr.querySelector('[data-act=del]').onclick=()=>{ if(confirm(`Delete “${g.name}”?`)) deleteGesture(g.id); };
+    rowsEl.appendChild(tr);
+  }
+}
+function updateLiveRows(liveNames){
+  for(const tr of rowsEl.querySelectorAll("tr")){
+    const nm=tr.dataset.name; if(!nm) continue;
+    const cell=tr.querySelector(".liveCell");
+    if(liveNames.has(nm)){ tr.classList.add("live"); if(cell) cell.textContent="● detected"; }
+    else { tr.classList.remove("live"); if(cell) cell.textContent="—"; }
+  }
+}
+function escapeHtml(s){ return s.replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m])); }
+
+/* ===================== Persistence ===================== */
+function saveGestures(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(gestures)); }catch(e){ console.warn(e); } }
+function loadGestures(){
+  try{ const raw=localStorage.getItem(STORE_KEY); if(raw){ gestures=JSON.parse(raw)||[]; } }catch(e){ gestures=[]; }
+  for(const g of gestures){ if(!g.action) g.action="none"; }   // migrate older saves
+  idSeq=gestures.reduce((m,g)=>Math.max(m,g.id||0),0)+1;
+}
+
+/* ===================== Export / Import ===================== */
+$("exportBtn").onclick=()=>{
+  const blob=new Blob([JSON.stringify(gestures,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob); const a=document.createElement("a");
+  a.href=url; a.download="gestures.json"; a.click(); URL.revokeObjectURL(url);
+};
+$("importBtn").onclick=()=>$("importFile").click();
+$("importFile").onchange=async e=>{
+  const file=e.target.files[0]; if(!file) return;
+  try{
+    const data=JSON.parse(await file.text());
+    if(!Array.isArray(data)) throw new Error("Invalid file format.");
+    const merge=confirm("OK = merge with current gestures.\nCancel = replace all current gestures.");
+    if(merge){
+      for(const g of data){
+        const ex=gestures.find(x=>x.name.toLowerCase()===(g.name||"").toLowerCase());
+        if(ex) ex.samples.push(...(g.samples||[]));
+        else gestures.push({ id:idSeq++, name:g.name||"imported", samples:g.samples||[], action:g.action||"none" });
+      }
+    } else {
+      gestures=data.map(g=>({ id:idSeq++, name:g.name||"imported", samples:g.samples||[], action:g.action||"none" }));
+    }
+    saveGestures(); renderGestures();
+    statusEl.textContent="Gestures imported.";
+  }catch(err){ alert("Import failed: "+err.message); }
+  e.target.value="";
+};
+
+/* ===================== Controls ===================== */
+addBtn.onclick=()=>{ addGesture(newName.value); newName.value=""; newName.focus(); };
+newName.addEventListener("keydown",e=>{ if(e.key==="Enter") addBtn.click(); });
+thresh.oninput=()=>{ threshold=thresh.value/100; threshVal.textContent=thresh.value+"%"; };
+$("actionsToggle").onchange=e=>{
+  actionsEnabled=e.target.checked;
+  if(actionsEnabled && !helperOnline) showToast("Helper offline — start helper.py");
+};
+$("drawerHead").onclick=e=>{ if(e.target.closest("button")) return; $("drawer").classList.toggle("collapsed"); };
+$("thereminBtn").onclick=toggleTheremin;
+$("snapScale").onchange=e=>{ snapToScale=e.target.checked; };
+$("swapHands").onchange=e=>{ if(e.target.checked){ pitchLabel="Left"; volLabel="Right"; } else { pitchLabel="Right"; volLabel="Left"; } };
+$("conductorBtn").onclick=toggleConductor;
+$("motionThresh").oninput=e=>{ MOTION_MIN=e.target.value/100; $("motionThreshVal").textContent=MOTION_MIN.toFixed(2); };
+$("tempoRange").oninput=e=>{ const r=e.target.value/10; RATE_MAX=r; RATE_MIN=1/r;
+  $("tempoRangeVal").textContent=`${RATE_MIN.toFixed(2)}× – ${RATE_MAX.toFixed(2)}×`; };
+$("smoothMs").oninput=e=>{ MOTION_WINDOW=+e.target.value; $("smoothVal").textContent=(MOTION_WINDOW/1000).toFixed(1)+"s"; };
+$("loadSongBtn").onclick=()=>$("songFile").click();
+$("songFile").onchange=e=>loadSong(e.target.files[0]);
+{ const lp=$("leftPanel");
+  lp.addEventListener("dragover",e=>{ e.preventDefault(); });
+  lp.addEventListener("drop",e=>{ e.preventDefault(); loadSong(e.dataTransfer.files[0]); }); }
+
+function showError(msg){ errorEl.textContent=msg; errorEl.style.display="flex"; statusEl.textContent="Error."; }
+
+/* ===================== Boot the render loop ===================== */
+// Default canvas resolution so playback works before the camera starts.
+overlay.width=1280; overlay.height=720; skeleton.width=1280; skeleton.height=720;
+clearSkeleton();
+song=$("song");
+requestAnimationFrame(master);
+
+// poll the media helper so the status dot reflects reality
+pollHelper(); setInterval(pollHelper, 3000);
+</script>
+</body>
+</html>
