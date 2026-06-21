@@ -63,6 +63,13 @@ play) and **Tempo range** (how wide the speed swing can be).
 Note: automatic BPM estimation is solid for steady-beat music but only approximate
 for classical/rubato (soft onsets, no drums); treat the Song curve as an estimate.
 
+Conductor mode also shows the hand skeleton plus **glowing orange motion-trail
+ribbons** that follow each index fingertip over the last ~2 seconds — a
+long-exposure "light painting" of your conducting gestures (additive glow,
+velocity-based thickness/brightness, smooth spline curves, fading afterimages).
+The conductor sliders (Motion threshold, Tempo range, Smoothing) live in the
+**Settings** drawer that replaces the Gestures panel while conducting.
+
 Conductor and Theremin are mutually exclusive (turning one on turns the other
 off), and gesture actions are suspended while either is active.
 
