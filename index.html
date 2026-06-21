@@ -289,6 +289,9 @@ const STOP_RATE=0.5;     // rate eased toward while pausing (ritardando feel)
 const EASE=0.15;         // per-frame easing for volume
 const RATE_EASE=0.05;    // tempo glide (lower = smoother / less erratic)
 let MOTION_WINDOW=700;   // ms to average hand motion over (smoothing slider)
+const TRAIL_MS=2000;     // fingertip trail length (ms)
+const INDEX_TIP=8;       // MediaPipe index-finger tip landmark
+const TRAIL_VREF=1.2;    // velocity (norm units/s) mapping to full thickness/brightness
 
 /* ===================== DOM ===================== */
 const $ = id => document.getElementById(id);
@@ -324,6 +327,7 @@ let lastPos=null, lastMotionT=0, motionBuf=[], curVol=0, curRate=1;
 let songTempo=null;      // [{t, bpm}] across the whole track
 let tempoAnalyzing=false, tempoError=null, tempoBpmMin=0, tempoBpmMax=0;
 let userTrace=[], lastTraceT=0;   // live {t, bpm} of the user's effective tempo
+let trails={};                    // label -> [{x,y,t,v}] index-fingertip history (motion ribbons)
 
 /* ===================== Model load ===================== */
 const MODEL_URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
@@ -438,7 +442,16 @@ function draw(results){
 
   // Conductor mode: draw hands, drive song play/pause + tempo from motion.
   if(conductorOn){
-    // hand joints / wrist pose are hidden in conductor mode for a clean view
+    const tnow=performance.now();
+    updateTrails(results, tnow);
+    drawTrails(octx, overlay, tnow);       // glowing fingertip ribbons (additive, under skeleton)
+    if(results?.landmarks){                // hand joints + wrist pose
+      results.landmarks.forEach((lm,i)=>{
+        const label=results.handednesses?.[i]?.[0]?.categoryName||null;
+        const color=(label&&COLORS[label])||FALLBACK[i%2];
+        drawHand(octx,overlay,lm,color);
+      });
+    }
     updateConductor(results);
     drawConductorHUD(octx,overlay);
     drawSongTempoGraph(sctx,skeleton);     // right panel: song tempo + your pace
@@ -714,7 +727,7 @@ function loadSong(file){
   songTempo=null; tempoError=null; userTrace=[]; lastTraceT=0;
   analyzeSongTempo(file);
 }
-function resetConductor(){ lastPos=null; motionBuf=[]; curVol=0; curRate=1; userTrace=[]; lastTraceT=0; }
+function resetConductor(){ lastPos=null; motionBuf=[]; curVol=0; curRate=1; userTrace=[]; lastTraceT=0; trails={}; }
 function handMotion(results, now){
   // max wrist speed (normalized units/sec) across hands.
   const dt=lastMotionT? (now-lastMotionT)/1000 : 0; lastMotionT=now;
@@ -737,6 +750,88 @@ function handMotion(results, now){
   while(motionBuf.length && now-motionBuf[0].t>MOTION_WINDOW) motionBuf.shift();
   let sum=0; for(const s of motionBuf) sum+=s.v;
   return motionBuf.length ? sum/motionBuf.length : 0;
+}
+
+/* ===================== Fingertip motion-trail ribbons =====================
+   Track each index fingertip over the last TRAIL_MS as a smooth, glowing,
+   velocity-weighted ribbon (additive blending, long-exposure look). */
+function updateTrails(results, now){
+  if(results?.landmarks){
+    results.landmarks.forEach((lm,i)=>{
+      const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
+      const tip=lm[INDEX_TIP];
+      let tr=trails[label]; if(!tr){ tr=[]; trails[label]=tr; }
+      const last=tr[tr.length-1];
+      // light EMA toward the raw position smooths jitter, keeps gesture shape
+      const sx=last? last.x*0.35+tip.x*0.65 : tip.x;
+      const sy=last? last.y*0.35+tip.y*0.65 : tip.y;
+      let v=0; if(last){ const dt=(now-last.t)/1000; if(dt>0) v=Math.hypot(sx-last.x,sy-last.y)/dt; }
+      tr.push({ x:sx, y:sy, t:now, v });
+    });
+  }
+  // age out old points everywhere (absent hands fade out → afterimage)
+  for(const k in trails){
+    const tr=trails[k];
+    while(tr.length && now-tr[0].t>TRAIL_MS) tr.shift();
+    if(tr.length===0) delete trails[k];
+  }
+}
+function catmullResample(pts, perSeg){
+  if(pts.length<3) return pts.map(p=>({...p}));
+  const out=[];
+  for(let i=0;i<pts.length-1;i++){
+    const p0=pts[i-1]||pts[i], p1=pts[i], p2=pts[i+1], p3=pts[i+2]||pts[i+1];
+    for(let j=0;j<perSeg;j++){
+      const t=j/perSeg, t2=t*t, t3=t2*t;
+      out.push({
+        x:0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+        y:0.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3),
+        t:p1.t+(p2.t-p1.t)*t, v:p1.v+(p2.v-p1.v)*t,
+      });
+    }
+  }
+  out.push({...pts[pts.length-1]});
+  return out;
+}
+function lerpColor(a,b,t){ return [a[0]+(b[0]-a[0])*t|0, a[1]+(b[1]-a[1])*t|0, a[2]+(b[2]-a[2])*t|0]; }
+function drawTrails(ctx, canvas, now){
+  const W=canvas.width, H=canvas.height;
+  ctx.save();
+  ctx.globalCompositeOperation="lighter";   // additive blending
+  ctx.lineCap="round"; ctx.lineJoin="round";
+  for(const k in trails){
+    const raw=trails[k]; if(raw.length<3) continue;
+    const pts=catmullResample(raw, 5);
+    const N=pts.length;
+    // three passes: wide halo, mid glow, bright core
+    const passes=[ {wm:4.0, am:0.07}, {wm:2.0, am:0.16}, {wm:1.0, am:0.85} ];
+    for(const ps of passes){
+      for(let i=1;i<N;i++){
+        const p=pts[i], q=pts[i-1];
+        const ageFrac=clamp((now-p.t)/TRAIL_MS,0,1), fade=1-ageFrac;
+        if(fade<=0.01) continue;
+        const velN=clamp(p.v/TRAIL_VREF,0,1);
+        const f=i/(N-1);
+        const endTaper=Math.sin(Math.PI*f);          // 0 at both ends, 1 mid → taper
+        const w=(W/300)*(0.5+1.6*velN)*fade*(0.35+0.65*endTaper)*ps.wm;
+        if(w<0.15) continue;
+        const c=lerpColor([255,140,0],[255,208,128],velN);   // #FF8C00 → #FFD080
+        const a=ps.am*fade;
+        ctx.strokeStyle=`rgba(${c[0]},${c[1]},${c[2]},${a})`;
+        ctx.lineWidth=w;
+        ctx.beginPath(); ctx.moveTo(q.x*W,q.y*H); ctx.lineTo(p.x*W,p.y*H); ctx.stroke();
+      }
+    }
+    // particle-like bloom at the live fingertip
+    const tip=raw[raw.length-1], velN=clamp(tip.v/TRAIL_VREF,0,1);
+    const r=(W/90)*(0.5+0.9*velN), gx=tip.x*W, gy=tip.y*H;
+    const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
+    grad.addColorStop(0,"rgba(255,224,160,0.9)");
+    grad.addColorStop(0.4,"rgba(255,140,0,0.45)");
+    grad.addColorStop(1,"rgba(255,140,0,0)");
+    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
 }
 function updateConductor(results){
   const now=performance.now();
