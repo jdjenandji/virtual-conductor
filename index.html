@@ -120,6 +120,8 @@
   #drawer.collapsed #drawerHead .chev { transform: rotate(-90deg); }
   #drawerBody, #settingsBody { padding: 0 16px 16px; overflow: auto; }
   .settings-h { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin: 6px 0 10px; }
+  .modebtn { background: #1f2937; padding: 6px 14px; }
+  .modebtn.active { background: var(--blue); }
 
   .controls { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
   .controls .group { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #d1d5db; }
@@ -220,20 +222,65 @@
     <div id="settingsBody" style="display:none">
       <h3 class="settings-h">Conductor</h3>
       <div class="controls">
-        <div class="group">Motion threshold
-          <input type="range" id="motionThresh" min="1" max="50" value="12" />
-          <span id="motionThreshVal" style="width:36px">0.12</span>
+        <div class="group">Sound source
+          <button id="srcRec" class="modebtn">Recording</button>
+          <button id="srcScore" class="modebtn">Score</button>
+        </div>
+        <div class="group">
+          <button id="loadMidiBtn">Load MIDI</button>
+          <span id="midiName" style="color:#9ca3af">Ode to Joy (built-in)</span>
+          <input type="file" id="midiFile" accept=".mid,.midi,audio/midi" hidden />
+        </div>
+        <div class="group">Polyphony
+          <input type="range" id="polyphony" min="3" max="32" value="14" />
+          <span id="polyphonyVal" style="width:24px">14</span>
+        </div>
+        <div class="group">Tempo mode
+          <button id="modeMotion" class="modebtn">Motion</button>
+          <button id="modeBeat" class="modebtn">Beat</button>
+          <button id="modeTilson" class="modebtn">Tilson</button>
         </div>
         <div class="group">Tempo range
           <input type="range" id="tempoRange" min="12" max="40" value="20" />
           <span id="tempoRangeVal" style="width:96px">0.50× – 2.00×</span>
+        </div>
+        <div class="group">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
+            <input type="checkbox" id="showSkel" checked /> Show skeleton
+          </label>
+        </div>
+      </div>
+      <div id="motionCtrls" class="controls">
+        <div class="group">Motion threshold
+          <input type="range" id="motionThresh" min="1" max="50" value="12" />
+          <span id="motionThreshVal" style="width:36px">0.12</span>
         </div>
         <div class="group">Smoothing
           <input type="range" id="smoothMs" min="200" max="1500" step="50" value="700" />
           <span id="smoothVal" style="width:36px">0.7s</span>
         </div>
       </div>
-      <div class="hint">Motion threshold: how much movement is needed to play. Tempo range: how far the speed can swing. Smoothing: higher = steadier tempo (more lag).</div>
+      <div id="beatCtrls" class="controls" style="display:none">
+        <div class="group">Beat sensitivity
+          <input type="range" id="beatSens" min="1" max="50" value="32" />
+          <span id="beatSensVal" style="width:44px">0.040</span>
+        </div>
+        <div class="group">Tempo smoothing
+          <input type="range" id="beatSmooth" min="1" max="8" value="5" />
+          <span id="beatSmoothVal" style="width:44px">5 beats</span>
+        </div>
+      </div>
+      <div id="tilsonCtrls" class="controls" style="display:none">
+        <div class="group">Activity threshold
+          <input type="range" id="exprThresh" min="2" max="40" value="10" />
+          <span id="exprThreshVal" style="width:40px">0.10</span>
+        </div>
+        <div class="group">Volume response
+          <input type="range" id="volResp" min="5" max="60" value="20" />
+          <span id="volRespVal" style="width:40px">2.0</span>
+        </div>
+      </div>
+      <div class="hint"><b>Motion</b>: speed of hand motion sets tempo. <b>Beat</b>: conduct the beat — at the song's analyzed tempo it plays ×1, slower drags, faster rushes. <b>Tilson</b>: up/down = faster &amp; staccato, side-to-side = slower &amp; legato, hand toward/away from camera = volume. Tempo range caps how far the speed can swing.</div>
     </div>
   </div>
 </div>
@@ -292,6 +339,17 @@ let MOTION_WINDOW=700;   // ms to average hand motion over (smoothing slider)
 const TRAIL_MS=2000;     // fingertip trail length (ms)
 const INDEX_TIP=8;       // MediaPipe index-finger tip landmark
 const TRAIL_VREF=1.2;    // velocity (norm units/s) mapping to full thickness/brightness
+// beat-driven tempo (alternative mode)
+let tempoMode="motion";  // "motion" | "beat"
+let showSkeleton=true;   // toggle hand joints + wrist pose overlay
+let AMP_MIN=0.04;        // min stroke amplitude to count as a beat (sensitivity slider)
+let INTERVAL_BUF=5;      // beat intervals kept for the median (smoothing slider)
+const BEAT_DEBOUNCE=200; // ms between beats (≤300 BPM)
+const Y_EMA=0.4;         // smoothing of wrist vertical position
+const BEAT_TIMEOUT_MIN=1500; // ms with no beat before pausing
+// expression mode (gesture direction → tempo / articulation / volume)
+let EXPR_MIN=0.10;       // activity needed to play (slider)
+let VOL_GAIN=2.0;        // forward/back depth → volume responsiveness (slider)
 
 /* ===================== DOM ===================== */
 const $ = id => document.getElementById(id);
@@ -323,6 +381,12 @@ let audioCtx=null, osc=null, masterGain=null, lastFreq=FMIN, thereminState=null;
 // conductor
 let conductorOn=false, conductorState=null, song=null, songLoaded=false;
 let lastPos=null, lastMotionT=0, motionBuf=[], curVol=0, curRate=1;
+let beatHands={}, lastBeatT=0, intervals=[], userBPM=0, lastBeatFlash=0;
+let exprHands={}, vEMA=0, hEMA=0, volLevel=0.6;   // Tilson mode signals
+let source="recording";                            // "recording" | "score"
+let scoreBeat=-1e-4, lastScoreT=0, scoreGain=null; // synth score playhead (beats)
+let MAX_VOICES=14;                                  // polyphony cap (steal oldest) — slider
+let activeVoices=[], noiseBuf=null;
 // analyzed song tempo curve
 let songTempo=null;      // [{t, bpm}] across the whole track
 let tempoAnalyzing=false, tempoError=null, tempoBpmMin=0, tempoBpmMax=0;
@@ -445,7 +509,7 @@ function draw(results){
     const tnow=performance.now();
     updateTrails(results, tnow);
     drawTrails(octx, overlay, tnow);       // glowing fingertip ribbons (additive, under skeleton)
-    if(results?.landmarks){                // hand joints + wrist pose
+    if(showSkeleton && results?.landmarks){   // hand joints + wrist pose
       results.landmarks.forEach((lm,i)=>{
         const label=results.handednesses?.[i]?.[0]?.categoryName||null;
         const color=(label&&COLORS[label])||FALLBACK[i%2];
@@ -454,7 +518,8 @@ function draw(results){
     }
     updateConductor(results);
     drawConductorHUD(octx,overlay);
-    drawSongTempoGraph(sctx,skeleton);     // right panel: song tempo + your pace
+    if(source==="score") drawScoreRoll(sctx,skeleton);   // right panel: scrolling score
+    else drawSongTempoGraph(sctx,skeleton);              // or song tempo + your pace
     return;
   }
 
@@ -727,7 +792,12 @@ function loadSong(file){
   songTempo=null; tempoError=null; userTrace=[]; lastTraceT=0;
   analyzeSongTempo(file);
 }
-function resetConductor(){ lastPos=null; motionBuf=[]; curVol=0; curRate=1; userTrace=[]; lastTraceT=0; trails={}; }
+function resetConductor(){
+  lastPos=null; motionBuf=[]; curVol=0; curRate=1; userTrace=[]; lastTraceT=0; trails={};
+  beatHands={}; lastBeatT=0; intervals=[]; userBPM=0; lastBeatFlash=0;
+  exprHands={}; vEMA=0; hEMA=0; volLevel=0.6;
+  scoreBeat=-1e-4; lastScoreT=0; activeVoices=[];
+}
 function handMotion(results, now){
   // max wrist speed (normalized units/sec) across hands.
   const dt=lastMotionT? (now-lastMotionT)/1000 : 0; lastMotionT=now;
@@ -750,6 +820,230 @@ function handMotion(results, now){
   while(motionBuf.length && now-motionBuf[0].t>MOTION_WINDOW) motionBuf.shift();
   let sum=0; for(const s of motionBuf) sum+=s.v;
   return motionBuf.length ? sum/motionBuf.length : 0;
+}
+
+/* ---- Beat engine: detect the ictus (bottom of each conducting stroke) ---- */
+function detectBeats(results, now){
+  const seen=new Set();
+  if(results?.landmarks){
+    results.landmarks.forEach((lm,i)=>{
+      const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
+      seen.add(label);
+      const y=lm[WRIST].y;
+      let h=beatHands[label];
+      if(!h){ h={ ySm:y, slopePrev:0, troughY:y, maxY:y, falling:false }; beatHands[label]=h; }
+      const ySmPrev=h.ySm;
+      h.ySm=ySmPrev+(y-ySmPrev)*Y_EMA;
+      const slope=h.ySm-ySmPrev;                 // >0 = moving down (y grows downward)
+      if(slope>0){ h.falling=true; h.maxY=Math.max(h.maxY,h.ySm); }
+      if(h.slopePrev>0 && slope<=0 && h.falling){ // down→up turn = bottom of stroke
+        if((h.maxY-h.troughY)>AMP_MIN && (now-lastBeatT)>BEAT_DEBOUNCE) registerBeat(now);
+        h.troughY=h.maxY; h.falling=false;
+      }
+      if(h.slopePrev<0 && slope>=0){ h.troughY=h.ySm; h.maxY=h.ySm; } // top of stroke
+      h.slopePrev=slope;
+    });
+  }
+  for(const k in beatHands){ if(!seen.has(k)) delete beatHands[k]; }
+}
+function registerBeat(now){
+  const gap = lastBeatT ? now-lastBeatT : Infinity;
+  if(gap<2000){                       // plausible inter-beat interval (≥30 BPM)
+    intervals.push(gap); while(intervals.length>INTERVAL_BUF) intervals.shift();
+    userBPM=60000/median(intervals);
+  } else {
+    intervals=[];                     // fresh start after a long pause/gap
+  }
+  lastBeatT=now; lastBeatFlash=now;
+}
+function median(a){ const s=[...a].sort((x,y)=>x-y); const m=s.length>>1;
+  return s.length%2 ? s[m] : (s[m-1]+s[m])/2; }
+
+/* ===================== Synth score (Semi-Conductor style) =====================
+   A built-in note score; conducting advances the playhead, triggering notes on a
+   small Web Audio synth. curRate = tempo, curVol = dynamics. */
+let SCORE_BPM=100, SCORE_LEN=16, SCORE_NAME="Ode to Joy";   // replaced when a MIDI is loaded
+// [beatStart, midi, durBeats] — melody + simple bass (default built-in)
+let SCORE=[
+  [0,64,1],[1,64,1],[2,65,1],[3,67,1],[4,67,1],[5,65,1],[6,64,1],[7,62,1],
+  [8,60,1],[9,60,1],[10,62,1],[11,64,1],[12,64,1.5],[13.5,62,0.5],[14,62,2],
+  [0,48,4,1,32],[4,43,4,1,32],[8,48,4,1,32],[12,43,4,1,32],   // bass (ch1, acoustic bass)
+];
+function ensureScoreAudio(){
+  ensureAudio();
+  if(!scoreGain){ scoreGain=audioCtx.createGain(); scoreGain.gain.value=0; scoreGain.connect(audioCtx.destination); }
+  if(!noiseBuf){
+    noiseBuf=audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
+    const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  }
+}
+// rough General-MIDI program → oscillator patch (type + envelope + gain)
+function patch(prog){
+  if(prog<8)  return {type:"triangle",a:0.005,r:0.25,g:0.9};   // piano
+  if(prog<16) return {type:"triangle",a:0.005,r:0.18,g:0.8};   // chromatic perc
+  if(prog<24) return {type:"square",  a:0.02, r:0.15,g:0.5};   // organ
+  if(prog<32) return {type:"sawtooth",a:0.005,r:0.25,g:0.6};   // guitar
+  if(prog<40) return {type:"triangle",a:0.01, r:0.2, g:0.95};  // bass
+  if(prog<56) return {type:"sawtooth",a:0.07, r:0.3, g:0.55};  // strings/ensemble
+  if(prog<64) return {type:"square",  a:0.03, r:0.2, g:0.55};  // brass
+  if(prog<72) return {type:"square",  a:0.03, r:0.2, g:0.5};   // reed
+  if(prog<80) return {type:"sine",    a:0.03, r:0.25,g:0.85};  // pipe/flute
+  if(prog<104)return {type:"sawtooth",a:0.04, r:0.3, g:0.6};   // synth lead/pad
+  return {type:"triangle",a:0.01,r:0.25,g:0.7};                // default
+}
+function playScoreNote(midi, vel, durSec, prog, ch){
+  ensureScoreAudio();
+  const t=audioCtx.currentTime, dur=Math.max(0.12,durSec);
+  // polyphony cap: steal the oldest voice
+  if(activeVoices.length>=MAX_VOICES){
+    activeVoices.sort((a,b)=>a.start-b.start); const v=activeVoices.shift();
+    try{ v.g.gain.cancelScheduledValues(t); v.g.gain.linearRampToValueAtTime(0,t+0.03); v.o.stop(t+0.06); }catch(e){}
+  }
+  const g=audioCtx.createGain(); let node;
+  if(ch===9){                                   // percussion → noise burst
+    node=audioCtx.createBufferSource(); node.buffer=noiseBuf;
+    const bp=audioCtx.createBiquadFilter(); bp.type="bandpass"; bp.frequency.value=1200+midi*25; bp.Q.value=0.7;
+    const peak=clamp(0.05+0.25*vel,0,0.35);
+    g.gain.setValueAtTime(peak,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.15);
+    node.connect(bp).connect(g).connect(scoreGain); node.start(t); node.stop(t+0.25);
+  } else {
+    const pa=patch(prog||0);
+    node=audioCtx.createOscillator(); node.type=pa.type; node.frequency.value=midiToFreq(midi);
+    const peak=clamp((0.04+0.3*vel)*pa.g,0,0.4), sus=peak*0.7, rel=Math.min(pa.r,dur*0.5);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.linearRampToValueAtTime(peak,t+pa.a);
+    g.gain.linearRampToValueAtTime(sus,t+pa.a+0.08);
+    g.gain.setValueAtTime(sus,Math.max(t+pa.a+0.09,t+dur-rel));
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    node.connect(g).connect(scoreGain); node.start(t); node.stop(t+dur+0.05);
+  }
+  const voice={g,o:node,start:t}; activeVoices.push(voice);
+  node.onended=()=>{ const i=activeVoices.indexOf(voice); if(i>=0) activeVoices.splice(i,1); };
+}
+function fireScore(a,b){
+  for(const [bt,m,d,ch,prog] of SCORE){
+    if(bt>a && bt<=b) playScoreNote(m, curVol, d*(60/SCORE_BPM)/Math.max(curRate,0.1), prog||0, ch||0);
+  }
+}
+function updateScore(now, playing){
+  ensureScoreAudio();
+  scoreGain.gain.setTargetAtTime(curVol*0.6, audioCtx.currentTime, 0.05);
+  const dt=lastScoreT?(now-lastScoreT)/1000:0; lastScoreT=now;
+  if(!playing) return;
+  const prev=scoreBeat;
+  scoreBeat += (SCORE_BPM/60)*curRate*dt;
+  if(scoreBeat<=SCORE_LEN){ fireScore(prev, scoreBeat); }
+  else { fireScore(prev, SCORE_LEN); scoreBeat-=SCORE_LEN; fireScore(-1e-4, scoreBeat); }
+}
+function drawScoreRoll(ctx,canvas){
+  const W=canvas.width,H=canvas.height; ctx.fillStyle="#000"; ctx.fillRect(0,0,W,H);
+  const m=Math.max(40,W*0.06), gx=m, gy=m, gw=W-2*m, gh=H-2*m;
+  ctx.fillStyle="#fff"; ctx.textAlign="left"; ctx.textBaseline="top"; ctx.font=`700 ${Math.max(13,W/55)}px sans-serif`;
+  ctx.fillText(`Score — ${SCORE_NAME}`, gx, gy-Math.max(20,W/45));
+  const PAST=2, FUT=6, span=PAST+FUT, winStart=scoreBeat-PAST;
+  const xOf=b=>gx+gw*((b-winStart)/span);
+  const mids=SCORE.map(n=>n[1]), lo=Math.min(...mids)-2, hi=Math.max(...mids)+2;
+  const yOf=mm=>gy+gh*(1-(mm-lo)/((hi-lo)||1));
+  const nowX=xOf(scoreBeat);
+  ctx.save(); ctx.beginPath(); ctx.rect(gx,gy,gw,gh); ctx.clip();
+  ctx.fillStyle="rgba(56,189,248,.06)"; ctx.fillRect(nowX,gy,gx+gw-nowX,gh);
+  for(let loop=-1;loop<=1;loop++){
+    for(const [bt,mm,d,ch] of SCORE){
+      const b0=bt+loop*SCORE_LEN; if(b0+d<winStart||b0>winStart+span) continue;
+      const x=xOf(b0), w=Math.max(3,gw*(d/span)-2), y=yOf(mm);
+      const active=scoreBeat>=b0 && scoreBeat<b0+d;
+      ctx.fillStyle=active?"#FFD080":`hsla(${((ch||0)*47)%360},70%,62%,0.7)`;  // color per channel
+      roundRect(ctx,x,y-Math.max(4,gh*0.018),w,Math.max(8,gh*0.036),4); ctx.fill();
+    }
+  }
+  ctx.restore();
+  ctx.strokeStyle="rgba(255,255,255,.9)"; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(nowX,gy); ctx.lineTo(nowX,gy+gh); ctx.stroke();
+}
+
+/* ---- Standard MIDI File parser (no deps) → [beat, midi, durBeats] ---- */
+function closeNote(onmap,ch,note,tick,notes,ppq){
+  const k=ch*128+note, s=onmap.get(k); if(s===undefined) return; onmap.delete(k);
+  notes.push([ s[0]/ppq, note, Math.max(0.05,(tick-s[0])/ppq), ch, s[1] ]);  // [beat,midi,dur,ch,prog]
+}
+function parseMidi(buf){
+  const dv=new DataView(buf); let p=0;
+  const u32=()=>{const v=dv.getUint32(p);p+=4;return v;};
+  const u16=()=>{const v=dv.getUint16(p);p+=2;return v;};
+  const u8=()=>dv.getUint8(p++);
+  const str=n=>{let s="";for(let i=0;i<n;i++)s+=String.fromCharCode(dv.getUint8(p++));return s;};
+  const vlq=()=>{let v=0,c;do{c=u8();v=(v<<7)|(c&0x7f);}while(c&0x80);return v;};
+  if(str(4)!=="MThd") throw new Error("not a MIDI file");
+  const hlen=u32(); u16(); const ntrk=u16(); const division=u16();
+  if(hlen>6) p+=hlen-6;     // tolerate non-standard header length
+  if(division & 0x8000) throw new Error("SMPTE timing not supported");
+  const ppq=division||480;
+  let bpm=0, maxTick=0; const notes=[];
+  for(let tr=0; tr<ntrk; tr++){
+    if(str(4)!=="MTrk"){ const l=u32(); p=Math.min(p+l,dv.byteLength); continue; }
+    const tlen=u32(); const end=Math.min(p+tlen, dv.byteLength); let tick=0, running=0; const onmap=new Map(); const prog=new Array(16).fill(0);
+    try{
+    while(p<end){
+      tick+=vlq();
+      let st=dv.getUint8(p);
+      if(st & 0x80){ p++; if(st<0xF0) running=st; } else st=running;  // meta/sysex don't set running status
+      const hi=st&0xf0, ch=st&0x0f;
+      if(st===0xFF){ const type=u8(), l=vlq();
+        if(type===0x51 && l===3 && !bpm){ const us=(dv.getUint8(p)<<16)|(dv.getUint8(p+1)<<8)|dv.getUint8(p+2); bpm=Math.round(60000000/us); }
+        p+=l;
+      } else if(st===0xF0||st===0xF7){ const l=vlq(); p+=l; }
+      else if(hi===0x90){ const n=u8(), v=u8(); if(v>0) onmap.set(ch*128+n,[tick,prog[ch]]); else closeNote(onmap,ch,n,tick,notes,ppq); }
+      else if(hi===0x80){ const n=u8(); u8(); closeNote(onmap,ch,n,tick,notes,ppq); }
+      else if(hi===0xC0){ prog[ch]=u8(); }     // program change → instrument for this channel
+      else if(hi===0xD0){ p+=1; }
+      else if(hi===0xA0||hi===0xB0||hi===0xE0){ p+=2; }
+      else p+=1;
+      if(tick>maxTick) maxTick=tick;
+    }
+    }catch(e){ /* skip malformed track, keep notes parsed so far */ }
+    p=end;
+  }
+  if(!notes.length) throw new Error("no notes found");
+  let minB=Infinity; for(const n of notes) minB=Math.min(minB,n[0]); if(!isFinite(minB)) minB=0;
+  for(const n of notes) n[0]-=minB;
+  return { notes, lenBeats: Math.max(1, Math.ceil(maxTick/ppq - minB)), bpm: bpm||100 };
+}
+async function loadMidi(file){
+  if(!file) return;
+  try{
+    const parsed=parseMidi(await file.arrayBuffer());
+    SCORE=parsed.notes; SCORE_LEN=parsed.lenBeats; SCORE_BPM=parsed.bpm;
+    SCORE_NAME=file.name.replace(/\.midi?$/i,"");
+    $("midiName").textContent=`${SCORE_NAME} · ${SCORE.length} notes · ${SCORE_BPM} BPM`;
+    if(source!=="score") setSource("score"); else resetConductor();
+    statusEl.textContent="MIDI loaded: "+SCORE_NAME;
+  }catch(err){ console.error(err); statusEl.textContent="MIDI failed: "+err.message; alert("Could not parse MIDI: "+err.message); }
+}
+
+/* ---- Tilson mode: decompose the most-active hand's motion into
+   vertical / horizontal / depth components ---- */
+function tilsonSignals(results, now){
+  const cur={}; let best=null, bestSpeed=-1;
+  if(results?.landmarks){
+    results.landmarks.forEach((lm,i)=>{
+      const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
+      const w=lm[WRIST], mc=lm[9];
+      const size=Math.hypot(w.x-mc.x, w.y-mc.y);   // apparent hand size = depth proxy
+      cur[label]={ x:w.x, y:w.y, size, t:now };
+      const p=exprHands[label];
+      if(p){ const dt=(now-p.t)/1000||1e-3; const sp=Math.hypot(w.x-p.x,w.y-p.y)/dt;
+        if(sp>bestSpeed){ bestSpeed=sp; best={p,w,size,dt}; } }
+    });
+  }
+  exprHands=cur;
+  let vInst=0,hInst=0,dScale=0;
+  if(best){
+    hInst=Math.abs(best.w.x-best.p.x)/best.dt;
+    vInst=Math.abs(best.w.y-best.p.y)/best.dt;
+    dScale=(best.size-best.p.size)/best.dt;
+  }
+  vEMA+=(vInst-vEMA)*0.2; hEMA+=(hInst-hEMA)*0.2;
+  return { vEMA, hEMA, dScale };
 }
 
 /* ===================== Fingertip motion-trail ribbons =====================
@@ -835,59 +1129,126 @@ function drawTrails(ctx, canvas, now){
 }
 function updateConductor(results){
   const now=performance.now();
-  const motion=handMotion(results, now);
-  const moving=motion>MOTION_MIN;
-  const mapped=RATE_MIN+(RATE_MAX-RATE_MIN)*clamp((motion-MOTION_MIN)/(MOTION_MAX-MOTION_MIN),0,1);
-  curVol  += ((moving?1:0)-curVol)*EASE;
-  curRate += ((moving?mapped:STOP_RATE)-curRate)*RATE_EASE;   // progressive tempo
-  if(songLoaded){
+  let playing=false, targetRate=curRate, motion=0, volTarget=1, balance=0, articulation="";
+  if(tempoMode==="beat"){
+    detectBeats(results, now);
+    const med = intervals.length ? median(intervals) : 600;
+    const beatTimeout = Math.max(BEAT_TIMEOUT_MIN, 2.2*med);
+    playing = intervals.length>=1 && lastBeatT && (now-lastBeatT)<beatTimeout;
+    const songBPM = source==="score" ? SCORE_BPM : bpmAt(song.currentTime);
+    if(songBPM && userBPM) targetRate = clamp(userBPM/songBPM, RATE_MIN, RATE_MAX);
+  } else if(tempoMode==="tilson"){
+    const sig=tilsonSignals(results, now);
+    const total=sig.vEMA+sig.hEMA;
+    playing = total>EXPR_MIN;
+    balance = total>1e-4 ? (sig.vEMA-sig.hEMA)/total : 0;   // +vertical / −horizontal
+    targetRate = playing ? (balance>=0 ? 1+balance*(RATE_MAX-1) : 1+balance*(1-RATE_MIN)) : STOP_RATE;
+    volLevel = clamp(volLevel + sig.dScale*VOL_GAIN, 0.15, 1);   // forward/back → volume
+    volTarget = volLevel;
+    articulation = !playing ? "" : (balance>0.33 ? (total>EXPR_MIN*3?"Staccato":"Marcato")
+                                  : (balance<-0.33 ? "Sustained / Legato" : "Neutral"));
+  } else {
+    motion=handMotion(results, now);
+    playing = motion>MOTION_MIN;
+    targetRate = playing ? RATE_MIN+(RATE_MAX-RATE_MIN)*clamp((motion-MOTION_MIN)/(MOTION_MAX-MOTION_MIN),0,1) : STOP_RATE;
+    // higher hands = louder
+    let hy=0,hn=0;
+    if(results?.landmarks) results.landmarks.forEach(lm=>{ hy+=lm[WRIST].y; hn++; });
+    if(hn){ volTarget = clamp(0.15 + 0.85*(1-hy/hn), 0.15, 1); }
+  }
+  curVol  += ((playing?volTarget:0)-curVol)*EASE;
+  curRate += (targetRate-curRate)*RATE_EASE;   // progressive glide
+  if(source==="score"){
+    if(songLoaded && !song.paused) song.pause();   // synth takes over
+    updateScore(now, playing);
+  } else if(songLoaded){
     song.volume=clamp(curVol,0,1);
     song.playbackRate=clamp(curRate,0.25,2);
-    if(moving && song.paused){ song.play().catch(()=>{}); }
-    else if(!moving && curVol<0.02 && !song.paused){ song.pause(); }
+    if(playing && song.paused){ song.play().catch(()=>{}); }
+    else if(!playing && curVol<0.02 && !song.paused){ song.pause(); }
   }
-  // record the user's effective tempo against the song timeline
-  if(songLoaded && curVol>0.02){
+  // record the user's effective tempo against the song timeline (recording mode)
+  if(source==="recording" && songLoaded && curVol>0.02){
     const ct=song.currentTime;
     if(ct<lastTraceT-0.2) userTrace=[];        // looped/seeked backward → restart trace
     lastTraceT=ct;
     const sb=bpmAt(ct);
     if(sb!=null){ userTrace.push({ t:ct, bpm:sb*curRate }); if(userTrace.length>4000) userTrace.shift(); }
   }
-  conductorState={ moving, rate:curRate, motion, vol:curVol };
+  conductorState={ mode:tempoMode, playing, rate:curRate, motion, vol:curVol,
+                   userBPM, songBPM:bpmAt(song.currentTime), beatAgo:now-lastBeatFlash,
+                   balance, articulation, volLevel };
 }
 function fmtTime(s){ if(!isFinite(s)) return "0:00"; const m=Math.floor(s/60), ss=Math.floor(s%60); return m+":"+String(ss).padStart(2,"0"); }
 function drawConductorHUD(ctx,canvas){
   const W=canvas.width,H=canvas.height, s=conductorState||{};
   const pad=Math.max(20,W*0.025);
-  if(!songLoaded){
+  if(!songLoaded && source!=="score"){
     ctx.fillStyle="rgba(0,0,0,.55)"; roundRect(ctx,W*0.5-W*0.34,H*0.42,W*0.68,H*0.16,14); ctx.fill();
     ctx.fillStyle="#fff"; ctx.textAlign="center"; ctx.textBaseline="middle";
     ctx.font=`700 ${Math.max(18,W/40)}px sans-serif`;
     ctx.fillText("Drop an audio file here, or click “Load song”", W/2, H*0.5);
     return;
   }
-  // motion meter (left)
-  const barW=Math.max(14,W*0.013), barH=H*0.6, barY=H*0.2;
-  ctx.fillStyle="rgba(255,255,255,.15)"; roundRect(ctx,pad,barY,barW,barH,barW/2); ctx.fill();
-  const mh=barH*clamp((s.motion||0)/MOTION_MAX,0,1);
-  ctx.fillStyle="#a855f7"; roundRect(ctx,pad,barY+barH-mh,barW,Math.max(mh,0.001),barW/2); ctx.fill();
-  // threshold tick
-  const ty=barY+barH*(1-clamp(MOTION_MIN/MOTION_MAX,0,1));
-  ctx.strokeStyle="rgba(255,255,255,.5)"; ctx.lineWidth=2;
-  ctx.beginPath(); ctx.moveTo(pad-6,ty); ctx.lineTo(pad+barW+6,ty); ctx.stroke();
-  ctx.fillStyle="#9ca3af"; ctx.textAlign="center"; ctx.textBaseline="top";
-  ctx.font=`600 ${Math.max(12,W/70)}px sans-serif`; ctx.fillText("MOTION",pad+barW/2,barY+barH+8);
-  // status + tempo
+  if(s.mode==="motion"){
+    // motion meter (left)
+    const barW=Math.max(14,W*0.013), barH=H*0.6, barY=H*0.2;
+    ctx.fillStyle="rgba(255,255,255,.15)"; roundRect(ctx,pad,barY,barW,barH,barW/2); ctx.fill();
+    const mh=barH*clamp((s.motion||0)/MOTION_MAX,0,1);
+    ctx.fillStyle="#a855f7"; roundRect(ctx,pad,barY+barH-mh,barW,Math.max(mh,0.001),barW/2); ctx.fill();
+    const ty=barY+barH*(1-clamp(MOTION_MIN/MOTION_MAX,0,1));
+    ctx.strokeStyle="rgba(255,255,255,.5)"; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(pad-6,ty); ctx.lineTo(pad+barW+6,ty); ctx.stroke();
+    ctx.fillStyle="#9ca3af"; ctx.textAlign="center"; ctx.textBaseline="top";
+    ctx.font=`600 ${Math.max(12,W/70)}px sans-serif`; ctx.fillText("MOTION",pad+barW/2,barY+barH+8);
+  } else if(s.mode==="beat"){
+    // beat pulse (top-right)
+    const beatAgo=s.beatAgo!=null?s.beatAgo:9999;
+    if(beatAgo<160){
+      const k=beatAgo/160, cx=W-pad-W*0.04, cy=pad+W*0.04;
+      ctx.strokeStyle=`rgba(168,85,247,${1-k})`; ctx.lineWidth=Math.max(3,W/200);
+      ctx.beginPath(); ctx.arc(cx,cy,W*0.018+W*0.04*k,0,Math.PI*2); ctx.stroke();
+      ctx.fillStyle=`rgba(168,85,247,${0.9*(1-k)})`;
+      ctx.beginPath(); ctx.arc(cx,cy,W*0.014,0,Math.PI*2); ctx.fill();
+    }
+  } else if(s.mode==="tilson"){
+    // articulation balance bar (left=legato/sustained, right=staccato/marcato)
+    const bw=W*0.34, bx=W/2-bw/2, by=H*0.8, bh=Math.max(8,W*0.008);
+    ctx.fillStyle="rgba(255,255,255,.15)"; roundRect(ctx,bx,by,bw,bh,bh/2); ctx.fill();
+    const mx=bx+bw*(((s.balance||0)+1)/2);
+    ctx.fillStyle="#a855f7"; ctx.beginPath(); ctx.arc(mx,by+bh/2,bh*1.4,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="#9ca3af"; ctx.font=`600 ${Math.max(11,W/80)}px sans-serif`;
+    ctx.textAlign="left"; ctx.textBaseline="top"; ctx.fillText("legato",bx,by+bh+6);
+    ctx.textAlign="right"; ctx.fillText("staccato",bx+bw,by+bh+6);
+  }
+  // status + tempo (shared)
   ctx.textAlign="center"; ctx.textBaseline="top";
-  ctx.fillStyle=s.moving?"#22c55e":"#9ca3af"; ctx.font=`800 ${Math.max(34,W/15)}px sans-serif`;
-  ctx.fillText(s.moving?"▶ Playing":"⏸ Paused", W/2, pad);
+  ctx.fillStyle=s.playing?"#22c55e":"#9ca3af"; ctx.font=`800 ${Math.max(34,W/15)}px sans-serif`;
+  ctx.fillText(s.playing?"▶ Playing":"⏸ Paused", W/2, pad);
   ctx.fillStyle="#9ca3af"; ctx.font=`600 ${Math.max(16,W/46)}px sans-serif`;
   ctx.fillText(`Tempo ×${(s.rate||1).toFixed(2)}`, W/2, pad+Math.max(44,W/12));
-  // song name + time
+  if(s.mode==="beat"){
+    ctx.fillStyle="#fff"; ctx.font=`700 ${Math.max(15,W/52)}px sans-serif`;
+    ctx.fillText(`you ${s.userBPM?Math.round(s.userBPM):"--"} / song ${s.songBPM?Math.round(s.songBPM):"--"} BPM`,
+      W/2, pad+Math.max(80,W/8));
+  } else if(s.mode==="tilson" && s.articulation){
+    ctx.textAlign="center"; ctx.textBaseline="top";
+    ctx.fillStyle="#fff"; ctx.font=`800 ${Math.max(20,W/30)}px sans-serif`;
+    ctx.fillText(s.articulation, W/2, pad+Math.max(80,W/8));
+  }
+  // volume bar (right edge) — shared across all modes
+  { const barW=Math.max(14,W*0.013), barH=H*0.6, barY=H*0.2, bx=W-pad-barW;
+    ctx.fillStyle="rgba(255,255,255,.15)"; roundRect(ctx,bx,barY,barW,barH,barW/2); ctx.fill();
+    const vh=barH*clamp(s.vol||0,0,1);
+    ctx.fillStyle="#22c55e"; roundRect(ctx,bx,barY+barH-vh,barW,Math.max(vh,0.001),barW/2); ctx.fill();
+    ctx.fillStyle="#9ca3af"; ctx.textAlign="center"; ctx.textBaseline="top";
+    ctx.font=`600 ${Math.max(12,W/70)}px sans-serif`; ctx.fillText("VOL",bx+barW/2,barY+barH+8); }
+  // source name + position (shared)
   ctx.fillStyle="rgba(255,255,255,.75)"; ctx.font=`600 ${Math.max(13,W/60)}px sans-serif`;
-  const nm=$("songName").textContent;
-  ctx.fillText(`${nm}   ${fmtTime(song.currentTime)} / ${fmtTime(song.duration)}`, W/2, H-pad-Math.max(13,W/60));
+  const info = source==="score"
+    ? `${SCORE_NAME} (synth)   beat ${(scoreBeat<0?0:scoreBeat).toFixed(1)}`
+    : `${$("songName").textContent}   ${fmtTime(song.currentTime)} / ${fmtTime(song.duration)}`;
+  ctx.fillText(info, W/2, H-pad-Math.max(13,W/60));
 }
 function centerMsg(ctx,W,H,msg){
   ctx.fillStyle="rgba(255,255,255,.7)"; ctx.textAlign="center"; ctx.textBaseline="middle";
@@ -1258,6 +1619,39 @@ $("motionThresh").oninput=e=>{ MOTION_MIN=e.target.value/100; $("motionThreshVal
 $("tempoRange").oninput=e=>{ const r=e.target.value/10; RATE_MAX=r; RATE_MIN=1/r;
   $("tempoRangeVal").textContent=`${RATE_MIN.toFixed(2)}× – ${RATE_MAX.toFixed(2)}×`; };
 $("smoothMs").oninput=e=>{ MOTION_WINDOW=+e.target.value; $("smoothVal").textContent=(MOTION_WINDOW/1000).toFixed(1)+"s"; };
+function setTempoMode(m){
+  tempoMode=m;
+  $("modeMotion").classList.toggle("active", m==="motion");
+  $("modeBeat").classList.toggle("active", m==="beat");
+  $("modeTilson").classList.toggle("active", m==="tilson");
+  $("motionCtrls").style.display = m==="motion" ? "" : "none";
+  $("beatCtrls").style.display   = m==="beat"   ? "" : "none";
+  $("tilsonCtrls").style.display = m==="tilson" ? "" : "none";
+  resetConductor();
+}
+$("showSkel").onchange=e=>{ showSkeleton=e.target.checked; };
+async function setSource(s){
+  source=s;
+  $("srcRec").classList.toggle("active", s==="recording");
+  $("srcScore").classList.toggle("active", s==="score");
+  if(s==="score"){ ensureScoreAudio(); if(audioCtx.state==="suspended"){ try{ await audioCtx.resume(); }catch(e){} } }
+  else if(scoreGain){ scoreGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05); }
+  resetConductor();
+}
+$("srcRec").onclick=()=>setSource("recording");
+$("srcScore").onclick=()=>setSource("score");
+$("loadMidiBtn").onclick=()=>$("midiFile").click();
+$("midiFile").onchange=e=>loadMidi(e.target.files[0]);
+$("polyphony").oninput=e=>{ MAX_VOICES=+e.target.value; $("polyphonyVal").textContent=MAX_VOICES; };
+setSource("recording");   // default source + initial active state
+$("modeMotion").onclick=()=>setTempoMode("motion");
+$("modeBeat").onclick=()=>setTempoMode("beat");
+$("modeTilson").onclick=()=>setTempoMode("tilson");
+$("beatSens").oninput=e=>{ AMP_MIN=(52-e.target.value)/500; $("beatSensVal").textContent=AMP_MIN.toFixed(3); };
+$("beatSmooth").oninput=e=>{ INTERVAL_BUF=+e.target.value; $("beatSmoothVal").textContent=INTERVAL_BUF+" beats"; };
+$("exprThresh").oninput=e=>{ EXPR_MIN=e.target.value/100; $("exprThreshVal").textContent=EXPR_MIN.toFixed(2); };
+$("volResp").oninput=e=>{ VOL_GAIN=e.target.value/10; $("volRespVal").textContent=VOL_GAIN.toFixed(1); };
+setTempoMode("motion");   // default mode + initial control visibility
 $("loadSongBtn").onclick=()=>$("songFile").click();
 $("songFile").onchange=e=>loadSong(e.target.files[0]);
 { const lp=$("leftPanel");

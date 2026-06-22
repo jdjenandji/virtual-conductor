@@ -67,8 +67,33 @@ Conductor mode also shows the hand skeleton plus **glowing orange motion-trail
 ribbons** that follow each index fingertip over the last ~2 seconds — a
 long-exposure "light painting" of your conducting gestures (additive glow,
 velocity-based thickness/brightness, smooth spline curves, fading afterimages).
-The conductor sliders (Motion threshold, Tempo range, Smoothing) live in the
-**Settings** drawer that replaces the Gestures panel while conducting.
+The conductor controls live in the **Settings** drawer (it replaces the Gestures
+panel while conducting). A **Tempo mode** toggle picks how your hands drive speed:
+
+- **Motion** — speed of hand motion sets the tempo (sliders: Motion threshold, Smoothing).
+- **Beat** — conduct the beat; the app times your strokes into a BPM and sets
+  `playbackRate = your BPM ÷ the song's analyzed BPM`. Conduct at the song's tempo
+  and it plays ×1; drag and it slows; rush and it speeds up (sliders: Beat
+  sensitivity, Tempo smoothing). Accuracy depends on the song's BPM estimate.
+
+- **Tilson** (after Michael Tilson Thomas) — reads gesture *direction*: **up/down**
+  = faster + Marcato/Staccato, **side-to-side** = slower + sustained/legato, and
+  moving your hand **toward/away from the camera** = volume up/down. Shows an
+  articulation badge, a legato↔staccato balance bar, and a volume meter (sliders:
+  Activity threshold, Volume response).
+
+Tempo range (shared) caps how far the speed can swing.
+
+**Sound source** can be **Recording** (your loaded audio file, time-stretched) or
+**Score** — a note score played by a small Web Audio synth, where your conducting
+advances the playhead note-by-note (true rubato, hold, dynamics, no time-stretch
+artifacts). Starts with a built-in melody (Ode to Joy); use **Load MIDI** to play
+any standard `.mid` file (parsed in-browser, no deps — its notes and tempo are
+used; conducting drives the playhead). In Score mode the right panel shows a
+scrolling piano-roll of the notes. Concept inspired by Google Creative Lab's
+[Semi-Conductor](https://github.com/googlecreativelab/semi-conductor) (Apache-2.0);
+this is an independent reimplementation — no code or assets copied, and Ode to Joy
+is public domain.
 
 Conductor and Theremin are mutually exclusive (turning one on turns the other
 off), and gesture actions are suspended while either is active.
