@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Virtual Conductor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root{ --gold:#ffcf3f; --gold2:#ff8c00; --panel:#0b1020; --panelB:#2a3566; }
+  *{ box-sizing:border-box; margin:0; }
+  html,body{ height:100%; background:#000; color:#fff; overflow:hidden;
+    font-family:"Press Start 2P", ui-monospace, monospace; }
+  #wrap{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  /* 16:10 stage, letterboxed */
+  #stage{ position:relative; width:min(100vw,160vh); height:min(62.5vw,100vh);
+    background:#05070f; overflow:hidden; box-shadow:0 0 0 2px #000, 0 0 40px #000; }
+  #backdrop,#field{ position:absolute; inset:0; width:100%; height:100%; }
+  #backdrop{ object-fit:cover; image-rendering:pixelated; }
+  #field{ z-index:2; }
+  #video{ display:none; }
+  .hud{ position:absolute; z-index:3; pointer-events:none; }
+
+  /* score row */
+  #scorebar{ top:1.5%; left:0; width:100%; display:flex; justify-content:space-between;
+    padding:0 3%; font-size:1.3vw; color:var(--gold); text-shadow:2px 2px #803000; }
+  #scorebar .lab{ color:#fff; }
+  #scorebar .mid{ color:#fff; }
+
+  /* KO performance bar */
+  #kobar{ top:7%; left:6%; width:88%; height:3.4%; background:#1a1d12;
+    border:2px solid #000; box-shadow:0 0 0 2px #b88500; }
+  #koFill{ position:absolute; inset:0; width:60%;
+    background:linear-gradient(90deg,#ffe680,#ffcf3f,#ff8c00); box-shadow:0 0 10px #ffae00 inset; }
+  #koCap{ position:absolute; top:-2.6%; left:50%; transform:translateX(-50%); text-align:center; }
+  #koCap .ko{ font-size:1.5vw; color:#fff; text-shadow:2px 2px #c01000,0 0 6px #ff3000; }
+  #koCap .t{ font-size:2.2vw; color:var(--gold); text-shadow:2px 2px #803000; }
+
+  /* dynamics meter (left) */
+  #dyn{ left:1.5%; top:30%; width:5%; height:46%; }
+  #dyn .bar{ position:absolute; left:30%; top:8%; width:40%; height:84%; border:2px solid #000;
+    background:linear-gradient(#ff2d2d,#ff8c00,#ffe24a,#7CFC00,#22b3ff,#2a6cff); box-shadow:0 0 0 2px #b88500; }
+  #dynArrow{ position:absolute; left:74%; bottom:60%; width:0;height:0;
+    border-top:0.8vw solid transparent; border-bottom:0.8vw solid transparent; border-left:1.2vw solid var(--gold);
+    transform:translateY(50%); transition:bottom .08s linear; }
+  #dyn .lt{ position:absolute; left:0; top:0; width:100%; text-align:center; font-size:0.7vw; color:#ff6a6a; }
+  #dyn .lt2{ position:absolute; left:0; top:5%; width:100%; text-align:center; font-size:1vw; color:#ff2d2d; }
+  #dyn .lb{ position:absolute; left:0; bottom:5%; width:100%; text-align:center; font-size:1vw; color:#5bb6ff; }
+  #dyn .lb2{ position:absolute; left:0; bottom:0; width:100%; text-align:center; font-size:0.7vw; color:#5bb6ff; }
+
+  /* bottom panels */
+  .panel{ background:var(--panel); border:2px solid var(--panelB); border-radius:4px; padding:0.8vw 1vw; }
+  #tempo{ bottom:2.5%; left:2%; text-align:center; }
+  #tempo .h{ font-size:0.8vw; color:#9fb0ff; }
+  #tempoVal{ font-size:1.3vw; color:#6dff6d; text-shadow:1px 1px #064006; display:block; margin-top:0.5vw; }
+  #bpmVal{ font-size:0.7vw; color:#9aa; display:block; margin-top:0.4vw; }
+
+  #streak{ bottom:2.5%; right:2%; text-align:center; }
+  #streak .h{ font-size:0.8vw; color:#9fb0ff; }
+  #streakVal{ font-size:1.6vw; color:var(--gold); text-shadow:1px 1px #803000; display:block; margin-top:0.4vw; }
+
+  /* timing meter (center bottom) */
+  #timing{ bottom:2.5%; left:50%; transform:translateX(-50%); width:40%; text-align:center; }
+  .judge{ font-size:1.5vw; height:1.8vw; text-shadow:2px 2px #000; }
+  .judge.perfect{ color:#5dff5d; } .judge.good{ color:#ffe24a; }
+  .judge.early{ color:#5bb6ff; } .judge.late{ color:#ff5d5d; }
+  #track{ position:relative; margin-top:0.6vw; height:0.7vw; background:#0e1430; border:2px solid var(--panelB); }
+  #track .c{ position:absolute; left:50%; top:-30%; width:2px; height:160%; background:#fff; }
+  #needle{ position:absolute; left:50%; top:-60%; width:0.5vw; height:220%; transform:translateX(-50%);
+    background:var(--gold); box-shadow:0 0 6px var(--gold); transition:left .08s linear; }
+  #timing .ends{ display:flex; justify-content:space-between; font-size:0.7vw; margin-top:0.4vw; }
+  #timing .ends .e{ color:#5bb6ff; } #timing .ends .l{ color:#ff5d5d; }
+
+  /* overlays */
+  .overlay{ position:absolute; inset:0; z-index:10; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:2vw; background:rgba(0,0,8,.82); text-align:center; }
+  .overlay h1{ font-size:3vw; color:var(--gold); text-shadow:3px 3px #803000,0 0 12px #ff8c00; line-height:1.4; }
+  .overlay .sub{ font-size:1vw; color:#9fb0ff; line-height:1.8; }
+  button{ pointer-events:auto; font-family:inherit; font-size:1.2vw; color:#fff; cursor:pointer;
+    background:linear-gradient(#3a52c0,#1b2a78); border:3px solid #fff; border-radius:6px; padding:1vw 2vw;
+    text-shadow:2px 2px #000; }
+  button:hover{ filter:brightness(1.15); }
+  #startStatus{ font-size:0.8vw; color:#ffd; min-height:1vw; }
+  #countLayer{ position:absolute; inset:0; z-index:9; display:flex; align-items:center; justify-content:center;
+    pointer-events:none; font-size:8vw; color:var(--gold); text-shadow:4px 4px #803000,0 0 20px #ff8c00; }
+  #praise{ position:absolute; top:20%; left:50%; transform:translateX(-50%); z-index:4; pointer-events:none;
+    font-size:3vw; color:var(--gold); text-shadow:3px 3px #803000,0 0 18px #ff8c00; opacity:0; white-space:nowrap; }
+  @keyframes praisePop{
+    0%{ opacity:0; transform:translateX(-50%) scale(0.5) rotate(-3deg); }
+    18%{ opacity:1; transform:translateX(-50%) scale(1.18) rotate(2deg); }
+    32%{ transform:translateX(-50%) scale(1) rotate(0deg); }
+    78%{ opacity:1; }
+    100%{ opacity:0; transform:translateX(-50%) scale(1.05); } }
+  .res{ font-size:1.4vw; color:#fff; line-height:2; }
+  .res b{ color:var(--gold); }
+  #resRank{ font-size:5vw; color:#5dff5d; text-shadow:3px 3px #000,0 0 16px #5dff5d; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <img id="backdrop" alt="" />
+    <canvas id="field"></canvas>
+    <video id="video" playsinline muted></video>
+    <audio id="song" loop></audio>
+
+    <!-- HUD -->
+    <div id="scorebar" class="hud">
+      <span><span class="lab">1P</span> <span id="score1p">0000000</span></span>
+      <span><span class="mid">HI</span> <span id="hiScore">0000000</span></span>
+      <span><span class="lab">2P</span> <span id="score2p">0000000</span></span>
+    </div>
+    <div id="kobar" class="hud"><div id="koFill"></div>
+      <div id="koCap"><div class="ko">KO</div><div class="t" id="koTimer">99</div></div>
+    </div>
+
+    <div id="dyn" class="hud">
+      <div class="lt">LOUDER</div><div class="lt2">ff</div>
+      <div class="bar"></div><div id="dynArrow"></div>
+      <div class="lb">pp</div><div class="lb2">SOFTER</div>
+    </div>
+
+    <div id="tempo" class="hud panel">
+      <div class="h">TEMPO</div><span id="tempoVal">♩ = 120</span><span id="bpmVal">-- BPM</span>
+    </div>
+
+    <div id="timing" class="hud">
+      <div id="judgeText" class="judge"></div>
+      <div id="track"><div class="c"></div><div id="needle"></div></div>
+      <div class="ends"><span class="e">DRAGGING</span><span class="l">RUSHING</span></div>
+    </div>
+
+    <div id="streak" class="hud panel">
+      <div class="h">STREAK</div><span id="streakVal">000</span>
+    </div>
+
+    <div id="countLayer" class="hud"></div>
+
+    <!-- start screen -->
+    <div id="startScreen" class="overlay">
+      <h1>VIRTUAL<br>CONDUCTOR</h1>
+      <div class="sub" id="stageSub"></div>
+      <button id="startBtn">START — ALLOW CAMERA</button>
+      <div id="startStatus"></div>
+      <div class="sub">Wave your hands to conduct — faster = speeds up, higher = louder.<br>Hold the natural tempo for ON TEMPO · slower = DRAGGING · faster = RUSHING.</div>
+    </div>
+
+    <!-- results -->
+    <div id="results" class="overlay" style="display:none">
+      <h1>RESULTS</h1>
+      <div id="resRank">A</div>
+      <div class="res">SCORE <b id="resScore">0000000</b><br>MAX STREAK <b id="resStreak">0</b><br>ACCURACY <b id="resAcc">0%</b></div>
+      <button id="retryBtn">RETRY</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="js/game.js?v=10"></script>
+</body>
+</html>
