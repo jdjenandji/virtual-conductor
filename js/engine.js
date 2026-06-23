@@ -99,6 +99,8 @@ export function detectBeats(results, now, onBeat){
 }
 export const getUserBPM=()=>userBPM;
 export const getBeatFlash=()=>lastBeatFlash;
+export const beatState=()=>({ bpm:userBPM, last:lastBeatT, n:intervals.length });
+export function setBeatParams(amp, buf){ if(amp!=null) AMP_MIN=amp; if(buf!=null) INTERVAL_BUF=buf; }
 
 /* ===================== Dynamics / motion ===================== */
 // average hand height (0 = bottom of frame, 1 = top)
@@ -109,7 +111,7 @@ export function handHeight(results){
 }
 // smoothed max wrist speed across hands (normalized units/sec) — prototype Motion mode
 export const MOTION_MIN=0.12, MOTION_MAX=0.9;
-let lastMotionT=0, lastPos=null, motionBuf=[]; const MOTION_WINDOW=1100;
+let lastMotionT=0, lastPos=null, motionBuf=[]; const MOTION_WINDOW=700;
 export function resetMotion(){ lastMotionT=0; lastPos=null; motionBuf=[]; }
 export function handMotion(results, now){
   const dt=lastMotionT? (now-lastMotionT)/1000 : 0; lastMotionT=now;
