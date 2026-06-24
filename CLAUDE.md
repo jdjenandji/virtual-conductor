@@ -124,9 +124,13 @@ sections (`/* ===== Section ===== */`) — search for these banners to navigate:
   volume, scored on how close you hold the target tempo (`CONFIG.bpm`). Prefers
   a dropped `assets/music.mp3` ("Recording mode", time-stretched via
   `playbackRate`); falls back to a MIDI/synth score, then a built-in Ode to Joy.
-- **Cache-busting**: `game.js` imports `engine.js?v=10` and `game.html` loads
-  `game.js?v=10`. When you edit these files, **bump the `?v=` query string in
+- **Cache-busting**: `game.js` imports `engine.js?v=11` and `game.html` loads
+  `game.js?v=11`. When you edit these files, **bump the `?v=` query string in
   both** so browsers don't serve stale modules.
+- **Menus**: `game.html` opens on a Title → Stage Select (world map) → Conductor
+  Select flow before gameplay; the roster lives in the `HALLS` / `CONDUCTORS`
+  arrays at the top of `js/game.js`, and all menu art is optional (drawn/CSS
+  fallbacks). Camera/model init is deferred until a conductor is confirmed.
 - `assets/` is optional — see `assets/README.md`. The game runs with drawn
   fallbacks when assets are absent.
 

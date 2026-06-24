@@ -3,7 +3,7 @@
    Motion-driven (prototype "Motion mode"): hand motion speed → music tempo,
    hand height → volume. Scored on how close your tempo stays to the target.
    =================================================================== */
-import * as E from "./engine.js?v=10";
+import * as E from "./engine.js?v=11";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -14,6 +14,36 @@ const CONFIG = {
   assets:{ backdrop:"assets/backdrop.png", music:"assets/music.mp3", piece:"assets/piece.mid" },
 };
 const $ = id => document.getElementById(id);
+
+/* ===================== Menu data (halls + conductors) =====================
+   Selection overwrites CONFIG before a round. Every image is optional — a
+   missing file falls back to a drawn/CSS placeholder (see buildMenus onerror).
+   `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
+const HALLS = [
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Austria", x:52, y:40, backdrop:"assets/backdrop.png" },
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Germany", x:50, y:34, backdrop:"assets/halls/berlin.png" },
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"USA",     x:28, y:42, backdrop:"assets/halls/newyork.png" },
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Canada",  x:29, y:35, backdrop:"assets/halls/montreal.png" },
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Finland", x:56, y:27, backdrop:"assets/halls/lahti.png" },
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Japan",   x:85, y:43, backdrop:"assets/halls/tokyo.png" },
+];
+// interior = preview image (reuse the backdrop); music/piece optional per hall
+// (assets/halls/<id>.mp3 / .mid) — falls back to the shared track + synth score.
+for(const h of HALLS){ h.interior=h.backdrop; h.flag="assets/flags/"+h.id+".png";
+  h.music="assets/halls/"+h.id+".mp3"; h.piece="assets/halls/"+h.id+".mid"; }
+HALLS[0].music="assets/music.mp3";   // Vienna ships the bundled track
+
+const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
+  { id:"karajan",   name:"KARAJAN"   },
+  { id:"bernstein", name:"BERNSTEIN" },
+  { id:"rattle",    name:"RATTLE"    },
+  { id:"dutoit",    name:"DUTOIT"    },
+  { id:"ozawa",     name:"OZAWA"     },
+  { id:"abbado",    name:"ABBADO"    },
+];
+for(const c of CONDUCTORS) c.portrait="assets/conductors/"+c.id+".png";
+const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
+let selHall=0, selCond=0;   // menu cursor positions
 
 /* ---- tuning ---- */
 const RATE_MIN=0.6, RATE_MAX=1.6;   // tempo range (geometric map → 1.0 sits mid)
@@ -30,10 +60,11 @@ const BUILTIN={ notes:[
 
 /* ---- DOM ---- */
 const video=$("video"), field=$("field"), fctx=field.getContext("2d"), back=$("backdrop"), song=$("song");
+const pins=$("pins"), condGrid=$("condGrid");
 let hasMusic=false, levelHist=[];
 
 /* ---- state ---- */
-let state="idle";                 // idle | countdown | playing | results
+let state="title";                // title | stageselect | conductorselect | loading | countdown | playing | results
 let piece=BUILTIN, loopBeats=16;
 let curRate=1, curVol=0.8, volTarget=0.8, scoreBeat=-1e-4, lastScoreT=0, lastFrameT=0;
 let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
@@ -41,22 +72,101 @@ let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
 
 /* ===================== boot ===================== */
-$("startBtn").onclick=startGame;
-$("retryBtn").onclick=startGame;
-$("stageSub").textContent=CONFIG.stage+"  ·  "+CONFIG.conductor;
+const MENU_STATES=new Set(["title","stageselect","conductorselect"]);
+const SCREENS=["titleScreen","stageSelect","conductorSelect","loadScreen","results"];
+buildMenus();
+$("toStageBtn").onclick=goStageSelect;
+$("retryBtn").onclick=beginGame;            // replay same hall + conductor
+$("menuBtn").onclick=goTitle;
+window.addEventListener("keydown", onKey);
 resize(); window.addEventListener("resize", resize);
-loadBackdrop(); updateHud(performance.now());
+loadBackdrop(); showScreen("titleScreen");
 requestAnimationFrame(loop);
 
 function resize(){ field.width=1280; field.height=800; }
-function loadBackdrop(){ back.onerror=()=>{ back.style.display="none"; }; back.src=CONFIG.assets.backdrop; }
+function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.display="none"; }; back.src=CONFIG.assets.backdrop; }
 
-async function startGame(){
-  if(state!=="idle" && state!=="results") return;
-  state="loading"; $("results").style.display="none"; $("startScreen").style.display="flex";
-  $("startBtn").disabled=true; setStatus("Loading model…");
+/* ===================== Menus (title / stage / conductor select) ===================== */
+function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
+
+// hide a broken <img> (mirrors the backdrop onerror), then (re)load src
+function setImg(el, src){ if(!el) return; el.style.display=""; el.onerror=()=>{ el.style.display="none"; }; el.src=src; }
+
+function buildMenus(){
+  // title logo: if it loads, swap out the CSS-text wordmark; if not, hide the img
+  const tl=$("titleLogo");
+  if(tl){ tl.onload=()=>{ const t=$("titleText"); if(t) t.style.display="none"; };
+          tl.onerror=()=>{ tl.style.display="none"; }; tl.src="assets/title.png"; }
+  setImg($("mapImg"), "assets/world-map.png");
+  // world-map pins
+  pins.innerHTML=HALLS.map((h,i)=>
+    `<button class="pin" data-i="${i}" style="left:${h.x}%;top:${h.y}%"><span class="dot"></span><span class="nm">${h.city}</span></button>`).join("");
+  pins.querySelectorAll(".pin").forEach(p=>{ const i=+p.dataset.i;
+    p.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
+    p.onclick=()=>{ selHall=i; refreshStageSel(); goConductorSelect(); }; });
+  // conductor cards
+  condGrid.innerHTML=CONDUCTORS.map((c,i)=>
+    `<button class="condCard" data-i="${i}"><span class="cthumb"><span class="initials">${c.name[0]}</span><img alt=""></span><span class="cname">${c.name}</span></button>`).join("");
+  condGrid.querySelectorAll(".condCard").forEach(card=>{ const i=+card.dataset.i;
+    setImg(card.querySelector("img"), CONDUCTORS[i].portrait);
+    card.onmouseenter=()=>{ selCond=i; refreshCondSel(); };
+    card.onclick=()=>{ selCond=i; refreshCondSel(); applySelection(); beginGame(); }; });
+}
+function refreshStageSel(){
+  const h=HALLS[selHall];
+  pins.querySelectorAll(".pin").forEach((p,i)=>p.classList.toggle("sel", i===selHall));
+  $("hpCity").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
+  $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
+}
+function refreshCondSel(){
+  const c=CONDUCTORS[selCond], h=HALLS[selHall];
+  condGrid.querySelectorAll(".condCard").forEach((el,i)=>el.classList.toggle("sel", i===selCond));
+  $("csName").textContent=c.name; $("csInitials").textContent=c.name[0]; setImg($("csPortraitImg"), c.portrait);
+  $("csHallName").textContent=h.city+" — "+h.hallName; $("csHallInit").textContent=h.city[0]; setImg($("csHallImg"), h.interior);
+}
+function goTitle(){ state="title"; showScreen("titleScreen"); }
+function goStageSelect(){ state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
+function goConductorSelect(){ state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
+
+// write the chosen hall + conductor into CONFIG (per-hall music/piece, shared fallback)
+function applySelection(){
+  const h=HALLS[selHall], c=CONDUCTORS[selCond];
+  CONFIG.stage=h.city+" — "+h.hallName.toUpperCase();
+  CONFIG.conductor=c.name;
+  CONFIG.assets.backdrop=h.backdrop;
+  CONFIG.assets.music=h.music||SHARED_MUSIC;
+  CONFIG.assets.piece=h.piece||SHARED_PIECE;
+  loadBackdrop();
+}
+
+function onKey(e){
+  if(!MENU_STATES.has(state)) return;
+  if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
+  if(state==="title"){ if(e.key==="Enter"||e.key===" ") goStageSelect(); return; }
+  if(state==="stageselect"){
+    const N=HALLS.length;
+    if(e.key==="ArrowRight"||e.key==="ArrowDown"){ selHall=(selHall+1)%N; refreshStageSel(); }
+    else if(e.key==="ArrowLeft"||e.key==="ArrowUp"){ selHall=(selHall+N-1)%N; refreshStageSel(); }
+    else if(e.key==="Enter"||e.key===" ") goConductorSelect();
+    else if(e.key==="Escape") goTitle();
+    return;
+  }
+  if(state==="conductorselect"){
+    const N=CONDUCTORS.length, cols=3;
+    if(e.key==="ArrowRight"){ selCond=(selCond+1)%N; refreshCondSel(); }
+    else if(e.key==="ArrowLeft"){ selCond=(selCond+N-1)%N; refreshCondSel(); }
+    else if(e.key==="ArrowDown"){ selCond=(selCond+cols)%N; refreshCondSel(); }
+    else if(e.key==="ArrowUp"){ selCond=(selCond+N-cols)%N; refreshCondSel(); }
+    else if(e.key==="Enter"||e.key===" "){ applySelection(); beginGame(); }
+    else if(e.key==="Escape") goStageSelect();
+  }
+}
+
+async function beginGame(){
+  if(state!=="conductorselect" && state!=="results") return;
+  state="loading"; showScreen("loadScreen"); setStatus("Loading model…");
   try{ E.ensureAudio(); await E.resume(); await E.initTracking(); await E.startCamera(video); }
-  catch(e){ setStatus("Camera/model error: "+e.message); $("startBtn").disabled=false; state="idle"; return; }
+  catch(e){ setStatus("Camera/model error: "+e.message); state="conductorselect"; showScreen("conductorSelect"); return; }
   // prefer a dropped MP3 (Recording mode); else fall back to the synth score
   hasMusic=await tryLoadMusic();
   console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc);
@@ -67,7 +177,7 @@ async function startGame(){
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   E.resetBeats(); E.resetTrails(); E.resetMotion();
-  setStatus(""); $("startScreen").style.display="none"; $("startBtn").disabled=false;
+  setStatus(""); showScreen(null);
   state="countdown"; countdownEnd=performance.now()+3000;
 }
 async function loadPiece(){
@@ -89,6 +199,7 @@ function loop(){
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
+  if(MENU_STATES.has(state)){ fctx.clearRect(0,0,field.width,field.height); return; }  // menus cover the stage
   const results=E.detect(video, now);
 
   if(state==="countdown" && now>=countdownEnd){ state="playing"; playStart=now; lastScoreT=now; }
@@ -225,4 +336,4 @@ function updateHud(now){
   if(state==="countdown"){ const s=Math.ceil((countdownEnd-now)/1000); cl.textContent=s>0?String(s):"GO!"; }
   else if(cl.textContent) cl.textContent="";
 }
-function setStatus(t){ $("startStatus").textContent=t; }
+function setStatus(t){ const e=$("loadStatus"); if(e) e.textContent=t; }
