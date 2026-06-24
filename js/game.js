@@ -1,9 +1,9 @@
 /* ===================================================================
    game.js — Virtual Conductor: gameplay screen.
-   Motion-driven (prototype "Motion mode"): hand motion speed → music tempo,
-   hand height → volume. Scored on how close your tempo stays to the target.
+   Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
+   hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=11";
+import * as E from "./engine.js?v=14";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -46,10 +46,13 @@ const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
 let selHall=0, selCond=0;   // menu cursor positions
 
 /* ---- tuning ---- */
-const RATE_MIN=0.6, RATE_MAX=1.6;   // tempo range (geometric map → 1.0 sits mid)
-const MOVE_MIN=0.06, MOVE_MAX=0.8;  // motion → tempo mapping (lower min = easier to go slow)
-const RATE_EASE=0.035, VOL_EASE=0.12, STOP_RATE=0.6;
-const MATCH_WIN=0.12;               // tolerance for matching the recorded ideal tempo
+const RATE_MIN=0.77, RATE_MAX=1.30; // Beat mode: playbackRate = yourBPM / refBPM, clamped here
+const RATE_EASE=0.05, VOL_EASE=0.12, STOP_RATE=0.6;
+const MATCH_WIN=0.25;               // on-tempo window around 1×
+const BEAT_AMP=0.04, BEAT_BUF=1;    // beat sensitivity + tempo smoothing (intervals averaged)
+const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
+  "Inspired!","Exquisite!","Sublime!","Virtuoso!","Masterful!","Flawless!","Transcendent!","Legendary!"];
+const PRAISE_HOLD=3.5, PRAISE_COOLDOWN=7000;   // need 3.5s on-tempo, ≥7s between pop-ups
 
 /* ---- built-in fallback piece (Ode to Joy) ---- */
 const BUILTIN={ notes:[
@@ -70,10 +73,12 @@ let curRate=1, curVol=0.8, volTarget=0.8, scoreBeat=-1e-4, lastScoreT=0, lastFra
 let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
 let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
+let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
 
 /* ===================== boot ===================== */
 const MENU_STATES=new Set(["title","stageselect","conductorselect"]);
 const SCREENS=["titleScreen","stageSelect","conductorSelect","loadScreen","results"];
+E.setBeatParams(BEAT_AMP, BEAT_BUF);   // Beat mode tuning
 buildMenus();
 $("toStageBtn").onclick=goStageSelect;
 $("retryBtn").onclick=beginGame;            // replay same hall + conductor
@@ -176,6 +181,7 @@ async function beginGame(){
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
+  onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
   E.resetBeats(); E.resetTrails(); E.resetMotion();
   setStatus(""); showScreen(null);
   state="countdown"; countdownEnd=performance.now()+3000;
@@ -205,16 +211,18 @@ function loop(){
   if(state==="countdown" && now>=countdownEnd){ state="playing"; playStart=now; lastScoreT=now; }
 
   if(state==="playing"){
-    // motion → tempo, height → volume (prototype Motion mode)
-    const motion=E.handMotion(results, now);
-    const moving=motion>MOVE_MIN;
-    const norm=E.clamp((motion-MOVE_MIN)/(MOVE_MAX-MOVE_MIN),0,1);
-    const mapped=RATE_MIN*Math.pow(RATE_MAX/RATE_MIN, norm);   // geometric: balanced slow/fast
-    curRate += ((moving?mapped:STOP_RATE)-curRate)*RATE_EASE;
+    // Beat mode: your beat rate → tempo (yourBPM / refBPM); hand height → volume
+    E.detectBeats(results, now);
+    const bs=E.beatState();
+    const med = bs.bpm ? 60000/bs.bpm : 600;
+    const beatTimeout = Math.max(1500, 2.2*med);
+    const moving = bs.n>=1 && bs.last && (now-bs.last)<beatTimeout;   // beats arriving = conducting
+    const targetRate = bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX) : curRate;
+    curRate += ((moving?targetRate:STOP_RATE)-curRate)*RATE_EASE;
     const hh=E.handHeight(results); if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);  // hands up = louder
     curVol += ((moving?volTarget:0)-curVol)*VOL_EASE;
     E.setMasterVolume(curVol);
-    if(hasMusic){                              // Recording mode: motion → playbackRate
+    if(hasMusic){
       song.playbackRate=E.clamp(curRate,0.25,3);
       if(moving && song.paused) song.play().catch(()=>{});
       else if(!moving && curVol<0.04 && !song.paused) song.pause();
@@ -253,10 +261,19 @@ function scoreTick(dt, moving){
   const d=curRate-1;                                // target = natural 1× (DRAGGING <1, RUSHING >1)
   const on = moving && Math.abs(d)<MATCH_WIN;
   if(on){ onTempoTotal+=dt; combo++; score+=Math.round(dt*150*(1+Math.min(combo,400)/120));
-    ko=E.clamp(ko+10*dt,0,100); judge={ text:"ON TEMPO!", cls:"perfect", dev:d }; }
-  else { combo=0; ko=E.clamp(ko-8*dt,0,100);
+    ko=E.clamp(ko+10*dt,0,100); judge={ text:"ON TEMPO!", cls:"perfect", dev:d };
+    onTempoRun+=dt;                                 // sustained on-tempo → occasional praise
+    const now=performance.now();
+    if(onTempoRun>=PRAISE_HOLD && now-lastPraise>=PRAISE_COOLDOWN){ showPraise(); lastPraise=now; onTempoRun=0; }
+  } else { combo=0; onTempoRun=0; ko=E.clamp(ko-8*dt,0,100);
     if(!moving) judge={ text:"", cls:"", dev:0 };
     else judge={ text: d<0?"DRAGGING":"RUSHING", cls: d<0?"early":"late", dev:d }; }
+}
+function showPraise(){
+  let i; do{ i=Math.floor(Math.random()*PRAISE.length); }while(i===lastPraiseIdx && PRAISE.length>1);
+  lastPraiseIdx=i;
+  const el=$("praise"); el.textContent=PRAISE[i];
+  el.style.animation="none"; void el.offsetWidth; el.style.animation="praisePop 1.4s ease-out forwards";
 }
 
 function endGame(){
@@ -322,9 +339,9 @@ function updateHud(now){
   $("koTimer").textContent=String(Math.ceil(timeLeft(now))).padStart(2,"0");
   $("streakVal").textContent=String(Math.min(999,combo)).padStart(3,"0");
   $("tempoVal").textContent="♩ = "+CONFIG.bpm;
-  const yourBpm=Math.round(CONFIG.bpm*curRate);
+  const ub=Math.round(E.getUserBPM());
   let bv="-- BPM";
-  if(state==="playing") bv="YOU "+yourBpm+" / TGT "+CONFIG.bpm;
+  if(state==="playing") bv="YOU "+(ub||"--")+" / TGT "+CONFIG.bpm;
   $("bpmVal").textContent=bv;
   const volPct=Math.round((curVol-0.2)/0.8*100);
   $("dynArrow").style.bottom=E.clamp(volPct,0,100)+"%";
