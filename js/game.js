@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=14";
+import * as E from "./engine.js?v=15";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -32,6 +32,7 @@ const HALLS = [
 for(const h of HALLS){ h.interior=h.backdrop; h.flag="assets/flags/"+h.id+".png";
   h.music="assets/halls/"+h.id+".mp3"; h.piece="assets/halls/"+h.id+".mid"; }
 HALLS[0].music="assets/music.mp3";   // Vienna ships the bundled track
+HALLS[0].interior="assets/halls/vienna.png";  // map preview uses the hall photo; gameplay keeps backdrop.png
 
 const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
   { id:"karajan",   name:"KARAJAN"   },
