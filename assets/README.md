@@ -10,7 +10,7 @@ data arrays at the top of `js/game.js`.
 | File | Used for | Notes |
 |---|---|---|
 | `backdrop.png` | Default (Vienna) gameplay background | ~1280×800 (16:10). Drawn as `object-fit: cover`. Missing → dark gradient + drawn grid. |
-| `music.mp3` | **The track you conduct (preferred)** | Any audio file. **Drop it here** and the game plays it in *Recording mode*: your **hand-motion speed sets the tempo** (`playbackRate`, pitch preserved) and **hand height sets the volume** (up = louder, down = softer). Stop conducting → it pauses. |
+| `music.mp3` | **The track you conduct (preferred)** | Any audio file. **Drop it here** and the game plays it in *Recording mode*: your **conducting beat rate sets the tempo** (your beat ÷ target BPM → `playbackRate`, pitch preserved) and **hand height sets the volume** (up = louder, down = softer). Stop beating → it pauses. |
 | `piece.mid` | Fallback if no `music.mp3` | Standard MIDI played by the built-in synth, driven the same way. Missing too → built-in "Ode to Joy". |
 
 The audio is routed through the analyser, so the **mirrored waveform highway** (center of the floor) reflects the music's loudness/phrasing in real time, scrolling toward the conductor.
