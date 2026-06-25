@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=15";
+import * as E from "./engine.js?v=27";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -20,16 +20,16 @@ const $ = id => document.getElementById(id);
    missing file falls back to a drawn/CSS placeholder (see buildMenus onerror).
    `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
 const HALLS = [
-  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Austria", x:52, y:40, backdrop:"assets/backdrop.png" },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Germany", x:50, y:34, backdrop:"assets/halls/berlin.png" },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"USA",     x:28, y:42, backdrop:"assets/halls/newyork.png" },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Canada",  x:29, y:35, backdrop:"assets/halls/montreal.png" },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Finland", x:56, y:27, backdrop:"assets/halls/lahti.png" },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Japan",   x:85, y:43, backdrop:"assets/halls/tokyo.png" },
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", x:53, y:43, backdrop:"assets/backdrop.png" },
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", x:49, y:36, backdrop:"assets/halls/berlin.png" },
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   x:25, y:45, backdrop:"assets/halls/newyork.png" },
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada",x:27, y:34, backdrop:"assets/halls/montreal.png" },
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  x:58, y:30, backdrop:"assets/halls/lahti.png" },
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    x:86, y:43, backdrop:"assets/halls/tokyo.png" },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
 // (assets/halls/<id>.mp3 / .mid) — falls back to the shared track + synth score.
-for(const h of HALLS){ h.interior=h.backdrop; h.flag="assets/flags/"+h.id+".png";
+for(const h of HALLS){ h.interior=h.backdrop; h.flagImg="assets/flags/"+h.id+".png";
   h.music="assets/halls/"+h.id+".mp3"; h.piece="assets/halls/"+h.id+".mid"; }
 HALLS[0].music="assets/music.mp3";   // Vienna ships the bundled track
 HALLS[0].interior="assets/halls/vienna.png";  // map preview uses the hall photo; gameplay keeps backdrop.png
@@ -65,7 +65,7 @@ const BUILTIN={ notes:[
 /* ---- DOM ---- */
 const video=$("video"), field=$("field"), fctx=field.getContext("2d"), back=$("backdrop"), song=$("song");
 const pins=$("pins"), condGrid=$("condGrid");
-let hasMusic=false, levelHist=[];
+let hasMusic=false, levelHist=[], waveFrame=[];
 
 /* ---- state ---- */
 let state="title";                // title | stageselect | conductorselect | loading | countdown | playing | results
@@ -96,7 +96,9 @@ function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.di
 function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
 
 // hide a broken <img> (mirrors the backdrop onerror), then (re)load src
-function setImg(el, src){ if(!el) return; el.style.display=""; el.onerror=()=>{ el.style.display="none"; }; el.src=src; }
+function setImg(el, src){ if(!el) return; const ph=el.parentElement?.querySelector(".initials"); el.style.display="";
+  el.onload=()=>{ if(ph) ph.style.display="none"; };
+  el.onerror=()=>{ el.style.display="none"; if(ph) ph.style.display="flex"; }; el.src=src; }
 
 function buildMenus(){
   // title logo: if it loads, swap out the CSS-text wordmark; if not, hide the img
@@ -106,7 +108,7 @@ function buildMenus(){
   setImg($("mapImg"), "assets/world-map.png");
   // world-map pins
   pins.innerHTML=HALLS.map((h,i)=>
-    `<button class="pin" data-i="${i}" style="left:${h.x}%;top:${h.y}%"><span class="dot"></span><span class="nm">${h.city}</span></button>`).join("");
+    `<button class="pin" data-i="${i}" style="left:${h.x}%;top:${h.y}%"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
   pins.querySelectorAll(".pin").forEach(p=>{ const i=+p.dataset.i;
     p.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
     p.onclick=()=>{ selHall=i; refreshStageSel(); goConductorSelect(); }; });
@@ -121,7 +123,7 @@ function buildMenus(){
 function refreshStageSel(){
   const h=HALLS[selHall];
   pins.querySelectorAll(".pin").forEach((p,i)=>p.classList.toggle("sel", i===selHall));
-  $("hpCity").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
+  $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
 }
 function refreshCondSel(){
@@ -296,39 +298,60 @@ function drawField(now){
   drawGrid(W,H); drawHighway(W,H); E.drawTrails(fctx, field, now);
 }
 function drawGrid(W,H){
-  const vpx=W/2, top=H*0.46, bot=H*0.96;
-  fctx.strokeStyle="rgba(80,200,255,0.18)"; fctx.lineWidth=2;
-  for(let i=-6;i<=6;i++){ const fx=vpx+i*(W*0.085);
-    fctx.beginPath(); fctx.moveTo(vpx+(fx-vpx)*0.08, top); fctx.lineTo(fx, bot); fctx.stroke(); }
-  for(let r=0;r<=8;r++){ const f=r/8, y=top+(bot-top)*(f*f), spread=W*0.5*(0.08+0.92*(f*f));
-    fctx.beginPath(); fctx.moveTo(vpx-spread,y); fctx.lineTo(vpx+spread,y); fctx.stroke(); }
+  const vpx=W/2, top=H*0.34, bot=H*0.94, g=fctx.createLinearGradient(0,top,0,bot);
+  g.addColorStop(0,"rgba(0,0,0,0)"); g.addColorStop(.45,"rgba(0,20,28,.36)"); g.addColorStop(1,"rgba(0,0,0,.46)");
+  fctx.fillStyle=g; fctx.beginPath(); fctx.moveTo(vpx-W*.055,top); fctx.lineTo(vpx+W*.055,top); fctx.lineTo(W*.91,bot); fctx.lineTo(W*.09,bot); fctx.closePath(); fctx.fill();
+  fctx.save(); fctx.globalCompositeOperation="lighter"; fctx.lineWidth=2;
+  for(let i=-7;i<=7;i++){ const fx=vpx+i*(W*0.076), a=i===0?.55:.2;
+    fctx.strokeStyle=`rgba(255,184,64,${a})`; fctx.beginPath(); fctx.moveTo(vpx+(fx-vpx)*0.11, top); fctx.lineTo(fx, bot); fctx.stroke(); }
+  for(let r=0;r<=9;r++){ const f=r/9, y=top+(bot-top)*(f*f), spread=W*0.49*(0.07+0.93*(f*f)), a=.08+.2*f;
+    fctx.strokeStyle=`rgba(255,198,80,${a})`; fctx.beginPath(); fctx.moveTo(vpx-spread,y); fctx.lineTo(vpx+spread,y); fctx.stroke(); }
+  fctx.strokeStyle="rgba(255,122,22,.62)"; fctx.lineWidth=3;
+  fctx.beginPath(); fctx.moveTo(vpx-W*.055,top); fctx.lineTo(W*.09,bot); fctx.moveTo(vpx+W*.055,top); fctx.lineTo(W*.91,bot); fctx.stroke();
+  fctx.restore();
 }
 // push current audio level (RMS) into a scrolling history
 function pushLevel(){
   const an=E.getAnalyser();
   let lvl=0;
   if(an){ const n=an.fftSize, b=new Uint8Array(n); an.getByteTimeDomainData(b);
-    let s=0; for(let i=0;i<n;i++){ const d=(b[i]-128)/128; s+=d*d; } lvl=E.clamp(Math.sqrt(s/n)*3.2,0,1); }
+    let s=0; for(let i=0;i<n;i++){ const d=(b[i]-128)/128; s+=d*d; }
+    lvl=E.clamp(Math.sqrt(s/n)*3.2,0,1);
+    const N=96; waveFrame.length=N;
+    for(let i=0;i<N;i++){ const ix=Math.floor(i*(n-1)/(N-1)), d=(b[ix]-128)/128;
+      waveFrame[i]=E.clamp(d*1.55,-1,1); }
+  }else{
+    if(waveFrame.length){ for(let i=0;i<waveFrame.length;i++) waveFrame[i]*=.88; }
+  }
   levelHist.push(lvl); while(levelHist.length>72) levelHist.shift();
 }
 function drawHighway(W,H){ pushLevel(); drawLiveHighway(W,H); }
 // mirrored waveform highway flowing toward the conductor
 function drawLiveHighway(W,H){
-  const L=levelHist.length; if(L<2) return;
-  const cx=W/2, top=H*0.42, bot=H*0.985;
-  fctx.save(); fctx.globalCompositeOperation="lighter";
-  const left=[], right=[];
+  const L=waveFrame.length||levelHist.length; if(L<2) return;
+  const cx=W/2, top=H*0.34, bot=H*0.94, grad=fctx.createLinearGradient(cx,top,cx,bot);
+  grad.addColorStop(0,"rgba(255,238,130,.05)"); grad.addColorStop(.35,"rgba(255,130,24,.22)"); grad.addColorStop(1,"rgba(255,220,84,.05)");
+  fctx.save(); fctx.globalCompositeOperation="lighter"; fctx.fillStyle=grad;
+  fctx.beginPath(); fctx.moveTo(cx-W*.015,top); fctx.lineTo(cx+W*.015,top); fctx.lineTo(cx+W*.13,bot); fctx.lineTo(cx-W*.13,bot); fctx.closePath(); fctx.fill();
+  const left=[], right=[], rms=levelHist[levelHist.length-1]||0;
   for(let i=0;i<L;i++){
-    const f=i/(L-1), y=top+(bot-top)*Math.pow(f,1.5), hw=W*(0.012+0.46*f);
-    const lvl=levelHist[L-1-i], off=hw*(0.06+0.94*lvl);
+    const f=i/(L-1), p=Math.pow(f,1.55), y=top+(bot-top)*p, hw=W*(0.015+0.17*p);
+    const d=waveFrame.length?waveFrame[i]:((levelHist[L-1-i]||0)*2-1), prev=waveFrame.length?(waveFrame[Math.max(0,i-1)]||d):d, next=waveFrame.length?(waveFrame[Math.min(L-1,i+1)]||d):d;
+    const sample=(d+prev+next)/3, lvl=E.clamp(Math.abs(sample)*1.12+rms*.16,0,1), off=hw*(0.08+0.92*lvl);
     left.push([cx-off,y]); right.push([cx+off,y]);
-    fctx.strokeStyle=`rgba(255,150,30,${(0.12+0.6*lvl)*(0.25+0.75*f)})`; fctx.lineWidth=Math.max(1,2.4*f);
-    fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
+    const a=(0.16+0.72*lvl)*(0.35+0.65*f), lw=1+5.8*f;
+    fctx.strokeStyle=`rgba(255,82,10,${a*.35})`; fctx.lineWidth=lw*3.8; fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
+    fctx.strokeStyle=`rgba(255,170,24,${a})`; fctx.lineWidth=lw; fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
+    fctx.strokeStyle=`rgba(255,252,158,${Math.min(1,a+.16)})`; fctx.lineWidth=Math.max(1,lw*.28); fctx.beginPath(); fctx.moveTo(cx-off*.72,y); fctx.lineTo(cx+off*.72,y); fctx.stroke();
+    if(lvl>.28 && i%3===0){ fctx.fillStyle=`rgba(255,224,90,${.18+.45*lvl})`; fctx.fillRect(cx-off-1,y-1,2,2); fctx.fillRect(cx+off-1,y-1,2,2); }
   }
-  for(const pts of [left,right]){ fctx.strokeStyle="rgba(255,180,60,0.85)"; fctx.lineWidth=2.5; fctx.beginPath();
+  for(const pts of [left,right]){ fctx.strokeStyle="rgba(255,92,10,0.55)"; fctx.lineWidth=8; fctx.beginPath();
+    pts.forEach((p,i)=> i?fctx.lineTo(p[0],p[1]):fctx.moveTo(p[0],p[1])); fctx.stroke();
+    fctx.strokeStyle="rgba(255,218,80,0.92)"; fctx.lineWidth=2.2; fctx.beginPath();
     pts.forEach((p,i)=> i?fctx.lineTo(p[0],p[1]):fctx.moveTo(p[0],p[1])); fctx.stroke(); }
-  fctx.strokeStyle="rgba(255,224,140,0.9)"; fctx.lineWidth=3;
-  fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
+  fctx.strokeStyle="rgba(255,84,12,.45)"; fctx.lineWidth=18; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
+  fctx.strokeStyle="rgba(255,212,64,.9)"; fctx.lineWidth=5; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
+  fctx.strokeStyle="rgba(255,255,208,1)"; fctx.lineWidth=1.4; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
   fctx.restore();
 }
 
