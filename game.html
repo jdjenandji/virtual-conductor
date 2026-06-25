@@ -22,7 +22,7 @@
   .hud{ position:absolute; z-index:3; pointer-events:none; }
 
   /* score row */
-  #scorebar{ top:1.5%; left:0; width:100%; display:flex; justify-content:space-between;
+  #scorebar{ top:1.5%; left:0; width:100%; display:flex; justify-content:center; gap:12vw;
     padding:0 3%; font-size:1.3vw; color:var(--gold); text-shadow:2px 2px #803000; }
   #scorebar .lab{ color:#fff; }
   #scorebar .mid{ color:#fff; }
@@ -182,38 +182,37 @@
   #hpHall{ font-size:0.9vw; color:#fff; line-height:1.55; margin-top:1vw; text-transform:uppercase; }
   #hpCountry{ font-size:0.82vw; color:#fff; margin-top:1.1vw; }
 
-  /* conductor select: hall banner + 1P portrait + portrait grid */
-  #conductorSelect{ background:linear-gradient(180deg,#05006b 0%,#070079 42%,#04004e 100%); }
+  /* conductor select: bio panel + selected portrait + portrait grid */
+  #conductorSelect{ background:linear-gradient(180deg,#080066 0%,#0b0878 52%,#07004d 100%); }
   #conductorSelect:before{ content:""; position:absolute; inset:0; pointer-events:none;
-    background:radial-gradient(70% 55% at 50% 45%, rgba(73,82,255,.28), transparent 60%),
+    background:radial-gradient(60% 52% at 68% 52%, rgba(61,73,255,.24), transparent 62%),
       repeating-linear-gradient(0deg, rgba(255,255,255,.03) 0 1px, transparent 1px 4px); }
-  #conductorSelect .menuTitle{ top:1.5%; font-size:2.25vw; color:#ffc66a; }
-  #csHall{ position:absolute; top:8%; left:54%; transform:translateX(-50%); width:58%; z-index:4;
-    display:flex; flex-direction:column; align-items:center; gap:0.35vw; }
-  #csHall .thumb{ flex:none; width:100%; aspect-ratio:16/7.2; border:3px solid #241400;
-    box-shadow:0 0 0 2px #b0863a,0 0 18px #000; }
+  #conductorSelect .menuTitle{ top:2%; left:31%; width:38%; padding:.45vw 0; background:rgba(0,0,40,.48);
+    font-size:2.15vw; color:#ffc66a; text-shadow:2px 2px #7b0000,0 0 8px #ff2400; }
+  #csHall{ display:none; }
   #csHallName{ display:none; }
-  #csPortrait{ position:absolute; left:1.2%; bottom:2%; width:28%; height:62%; z-index:5; text-align:left; pointer-events:none; }
-  #cs1p{ position:absolute; left:21%; top:0; font-size:2.25vw; color:#57dfff; text-shadow:2px 2px #001,0 0 8px #2ab8ff; }
-  #csName{ position:absolute; left:0; top:8%; width:100%; text-align:left; font-size:2.45vw; color:#ffc66a;
-    text-shadow:3px 3px #542600,0 0 10px #ff9a24; }
-  .portraitBox{ position:absolute; left:-8%; bottom:-2%; width:80%; height:78%; border:0; background:transparent; overflow:hidden; }
+  #csPortrait{ position:absolute; left:3.4%; top:10%; bottom:1.5%; width:28%; z-index:5; text-align:left; pointer-events:none; }
+  #csName{ position:relative; z-index:2; width:100%; text-align:left; font-size:2.35vw; color:#ffc66a;
+    text-shadow:3px 3px #7b0000,0 0 8px #ff2400; letter-spacing:.08vw; }
+  #csBio{ position:relative; z-index:2; margin-top:.6vw; width:90%; color:#fff; text-shadow:2px 2px #000; }
+  #csBio .bioHead{ margin-top:.9vw; font-size:1.05vw; color:#ffb000; text-shadow:2px 2px #7b0000; }
+  #csBio .bioText{ margin-top:.45vw; font-size:1.05vw; line-height:1.12; letter-spacing:.04vw; }
+  .portraitBox{ position:absolute; left:-9%; bottom:-2%; width:96%; height:56%; border:0; background:transparent; overflow:visible; }
   .portraitBox > *{ position:absolute; inset:0; width:100%; height:100%; }
   .portraitBox .initials{ font-size:6vw; color:var(--gold); }
-  .portraitBox img{ object-fit:cover; object-position:42% 18%; image-rendering:pixelated; filter:drop-shadow(.45vw .55vw 0 rgba(0,0,0,.65)); }
-  #condGrid{ position:absolute; left:30%; right:auto; bottom:5%; width:47%; z-index:5;
-    display:grid; grid-template-columns:repeat(3,1fr); gap:.38vw; }
+  .portraitBox img{ object-fit:contain; object-position:left bottom; image-rendering:pixelated; filter:drop-shadow(.45vw .55vw 0 rgba(0,0,0,.65)); }
+  #condGrid{ position:absolute; left:38%; top:20%; width:60%; height:65%; z-index:5; padding:3.3vw 3.8vw 2vw;
+    display:grid; grid-template-columns:repeat(3,1fr); gap:.55vw; background:rgba(14,25,125,.42);
+    box-shadow:inset 0 0 32px rgba(37,119,255,.18); }
   .condCard{ position:relative; display:flex; flex-direction:column; padding:0; overflow:hidden;
-    background:#080b18; border:2px solid #6676b8; border-radius:0; box-shadow:2px 2px #000; }
+    background:#080b18; border:3px solid #6676b8; border-radius:0; box-shadow:3px 3px #000; }
   .cthumb{ position:relative; width:100%; aspect-ratio:1.12/1; background:#080b18; }
   .cthumb > *{ position:absolute; inset:0; width:100%; height:100%; }
   .cthumb .initials{ font-size:2.6vw; }
   .cthumb img{ object-fit:cover; image-rendering:pixelated; }
-  .condCard .cname{ font-size:0.58vw; color:#fff; text-align:center; padding:0.24vw 0.1vw; background:#070a16; text-shadow:1px 1px #000; }
+  .condCard .cname{ font-size:0.78vw; color:#fff; text-align:center; padding:0.28vw 0.1vw; background:#070a16; text-shadow:1px 1px #000; }
   .condCard:hover{ border-color:#7d8fd6; }
   .condCard.sel{ border-color:#39dfff; box-shadow:0 0 0 2px #39dfff,0 0 14px #39dfff; }
-  .condCard.sel:before{ content:"1P"; position:absolute; left:0; right:0; top:-.15vw; z-index:2; text-align:center;
-    font-size:1vw; color:#57dfff; text-shadow:2px 2px #001,0 0 8px #2ab8ff; }
   .condCard.sel .cname{ color:var(--gold); }
   #conductorSelect .hints{ right:4%; bottom:2.2%; color:#fff; font-size:.58vw; }
 </style>
@@ -228,9 +227,8 @@
 
     <!-- HUD -->
     <div id="scorebar" class="hud">
-      <span><span class="lab">1P</span> <span id="score1p">0000000</span></span>
+      <span><span class="lab">SCORE</span> <span id="score1p">0000000</span></span>
       <span><span class="mid">HI</span> <span id="hiScore">0000000</span></span>
-      <span><span class="lab">2P</span> <span id="score2p">0000000</span></span>
     </div>
     <div id="kobar" class="hud"><div id="koFill"></div>
       <div id="koCap"><div class="ko">KO</div><div class="t" id="koTimer">99</div></div>
@@ -290,8 +288,15 @@
         <div id="csHallName"></div>
       </div>
       <div id="csPortrait">
-        <div id="cs1p">1P</div>
         <div id="csName"></div>
+        <div id="csBio">
+          <div class="bioHead">Born</div>
+          <div class="bioText"><span id="csBornDate"></span><br><span id="csBornPlace"></span></div>
+          <div class="bioHead">Orchestra</div>
+          <div class="bioText" id="csOrchestra"></div>
+          <div class="bioHead">Style</div>
+          <div class="bioText" id="csStyle"></div>
+        </div>
         <span class="portraitBox"><span id="csInitials" class="initials"></span><img id="csPortraitImg" alt="" /></span>
       </div>
       <div id="condGrid"></div>
@@ -316,6 +321,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=27"></script>
+<script type="module" src="js/game.js?v=30"></script>
 </body>
 </html>

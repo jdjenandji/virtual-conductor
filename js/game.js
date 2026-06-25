@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=27";
+import * as E from "./engine.js?v=30";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -35,12 +35,12 @@ HALLS[0].music="assets/music.mp3";   // Vienna ships the bundled track
 HALLS[0].interior="assets/halls/vienna.png";  // map preview uses the hall photo; gameplay keeps backdrop.png
 
 const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
-  { id:"karajan",   name:"KARAJAN"   },
-  { id:"bernstein", name:"BERNSTEIN" },
-  { id:"rattle",    name:"RATTLE"    },
-  { id:"dutoit",    name:"DUTOIT"    },
-  { id:"ozawa",     name:"OZAWA"     },
-  { id:"abbado",    name:"ABBADO"    },
+  { id:"karajan",   name:"KARAJAN",   born:["5 April 1908","Salzburg, Austria"], orchestra:"Berlin Philharmonic", style:"Burnished, architectural, high-gloss intensity." },
+  { id:"bernstein", name:"BERNSTEIN", born:["25 August 1918","Lawrence, USA"], orchestra:"New York Philharmonic", style:"Explosive theatrical energy and elastic pulse." },
+  { id:"rattle",    name:"RATTLE",    born:["19 January 1955","Liverpool, England"], orchestra:"London Symphony Orchestra", style:"Clear textures, vivid color, modern precision." },
+  { id:"dutoit",    name:"DUTOIT",    born:["7 October 1936","Lausanne, Switzerland"], orchestra:"Orchestre symphonique de Montréal", style:"Luminous orchestral colour, razor-clean precision." },
+  { id:"ozawa",     name:"OZAWA",     born:["1 September 1935","Shenyang, China"], orchestra:"Boston Symphony Orchestra", style:"Fluid gesture, bright sonority, athletic drive." },
+  { id:"abbado",    name:"ABBADO",    born:["26 June 1933","Milan, Italy"], orchestra:"Lucerne Festival Orchestra", style:"Transparent phrasing, chamber-like balance, lyric sweep." },
 ];
 for(const c of CONDUCTORS) c.portrait="assets/conductors/"+c.id+".png";
 const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
@@ -130,6 +130,7 @@ function refreshCondSel(){
   const c=CONDUCTORS[selCond], h=HALLS[selHall];
   condGrid.querySelectorAll(".condCard").forEach((el,i)=>el.classList.toggle("sel", i===selCond));
   $("csName").textContent=c.name; $("csInitials").textContent=c.name[0]; setImg($("csPortraitImg"), c.portrait);
+  $("csBornDate").textContent=c.born[0]; $("csBornPlace").textContent=c.born[1]; $("csOrchestra").textContent=c.orchestra; $("csStyle").textContent=c.style;
   $("csHallName").textContent=h.city+" — "+h.hallName; $("csHallInit").textContent=h.city[0]; setImg($("csHallImg"), h.interior);
 }
 function goTitle(){ state="title"; showScreen("titleScreen"); }
