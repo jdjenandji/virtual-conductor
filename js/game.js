@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=30";
+import * as E from "./engine.js?v=33";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -20,12 +20,12 @@ const $ = id => document.getElementById(id);
    missing file falls back to a drawn/CSS placeholder (see buildMenus onerror).
    `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
 const HALLS = [
-  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", x:53, y:43, backdrop:"assets/backdrop.png" },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", x:49, y:36, backdrop:"assets/halls/berlin.png" },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   x:25, y:45, backdrop:"assets/halls/newyork.png" },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada",x:27, y:34, backdrop:"assets/halls/montreal.png" },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  x:58, y:30, backdrop:"assets/halls/lahti.png" },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    x:86, y:43, backdrop:"assets/halls/tokyo.png" },
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", x:51, y:38, fx:3.0, fy:1.45, lx:3.0, ly:3.15, backdrop:"assets/backdrop.png" },
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", x:50, y:31, fx:-1.45,fy:-.1, lx:-1.45,ly:1.8, backdrop:"assets/halls/berlin.png" },
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   x:27, y:39, fx:1.0, fy:1.25, lx:1.0, ly:2.95, backdrop:"assets/halls/newyork.png" },
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada",x:26, y:31, fx:-.9, fy:-.15,lx:-.9, ly:1.75, backdrop:"assets/halls/montreal.png" },
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  x:54, y:26, fx:1.1, fy:-.45,lx:1.1, ly:1.25, backdrop:"assets/halls/lahti.png" },
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    x:86, y:39, fx:.85, fy:-.1, lx:.85, ly:1.75, backdrop:"assets/halls/tokyo.png" },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
 // (assets/halls/<id>.mp3 / .mid) — falls back to the shared track + synth score.
@@ -44,7 +44,7 @@ const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
 ];
 for(const c of CONDUCTORS) c.portrait="assets/conductors/"+c.id+".png";
 const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
-let selHall=0, selCond=0;   // menu cursor positions
+let selHall=1, selCond=0;   // menu cursor positions
 
 /* ---- tuning ---- */
 const RATE_MIN=0.77, RATE_MAX=1.30; // Beat mode: playbackRate = yourBPM / refBPM, clamped here
@@ -105,10 +105,10 @@ function buildMenus(){
   const tl=$("titleLogo");
   if(tl){ tl.onload=()=>{ const t=$("titleText"); if(t) t.style.display="none"; };
           tl.onerror=()=>{ tl.style.display="none"; }; tl.src="assets/title.png"; }
-  setImg($("mapImg"), "assets/world-map.png");
+  setImg($("mapImg"), "assets/world-map-dots.png");
   // world-map pins
   pins.innerHTML=HALLS.map((h,i)=>
-    `<button class="pin" data-i="${i}" style="left:${h.x}%;top:${h.y}%"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
+    `<button class="pin" data-i="${i}" style="left:${h.x}%;top:${h.y}%;--fx:${h.fx||0}vw;--fy:${h.fy||0}vw;--lx:${h.lx||0}vw;--ly:${h.ly||0}vw"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
   pins.querySelectorAll(".pin").forEach(p=>{ const i=+p.dataset.i;
     p.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
     p.onclick=()=>{ selHall=i; refreshStageSel(); goConductorSelect(); }; });

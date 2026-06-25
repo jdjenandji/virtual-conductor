@@ -26,7 +26,8 @@ conductors: `karajan`, `bernstein`, `rattle`, `dutoit`, `ozawa`, `abbado`).
 | File | Used for | Notes |
 |---|---|---|
 | `title.png` | Title-screen wordmark | ~1280×720, transparent. Missing → the CSS `VIRTUAL CONDUCTOR` text logo. |
-| `world-map.png` | Stage-select background | 1280×800 (16:10). Missing → a blue ocean gradient (the city pins are always drawn on top). |
+| `world-map-dots.png` | Stage-select dotted map overlay | 1280×800 (16:10), transparent amber land dots. Missing → solid blue stage-select background with city pins. |
+| `world-map.png` | Source world-map art | 1280×800 (16:10). Kept as the source for regenerating the dotted overlay. |
 | `halls/<id>.png` | A hall's gameplay backdrop **and** its select-screen preview | 1280×800. Vienna's gameplay backdrop is the top-level `backdrop.png`, but its map preview uses `halls/vienna.png`. Missing → text-only preview + initial letter. |
 | `halls/<id>.mp3` | Optional per-hall track | Played in Recording mode when that hall is chosen. Missing → falls back to the shared `music.mp3`, then the synth score. |
 | `halls/<id>.mid` | Optional per-hall MIDI | Used by the synth fallback for that hall. Missing → shared `piece.mid` → Ode to Joy. |
