@@ -258,50 +258,6 @@
     #titleScreen .sub{ font-size:clamp(11px,3vw,16px); letter-spacing:clamp(1px,0.4vw,3px); }
     #titleScreen .titleCredits{ font-size:clamp(8px,1.8vw,11px); bottom:10%; letter-spacing:clamp(1px,0.2vw,2px); }
     #titleScreen button{ font-size:clamp(11px,2.5vw,14px); bottom:5%; }
-    
-    /* Stage select */
-    .menuTitle{ font-size:clamp(16px,4vw,24px); letter-spacing:clamp(1px,0.3vw,2px); }
-    #stageSelect .menuTitle{ font-size:clamp(14px,3.5vw,20px); padding:clamp(6px,1vw,8px) 0; }
-    #worldMap{ left:10%; top:15%; width:85%; height:70%; }
-    #pins{ left:10%; top:15%; width:85%; height:70%; }
-    .pin .flag{ width:clamp(24px,6vw,36px); height:clamp(15px,3.7vw,22px); left:calc(-1.25vw + var(--fx,0vw)); 
-      top:calc(-2.15vw + var(--fy,0vw)); border-width:1px; }
-    .pin .nm{ width:clamp(60px,15vw,90px); font-size:clamp(9px,2vw,12px); 
-      left:calc(-3.75vw + var(--lx,0vw)); top:calc(-.35vw + var(--ly,0vw)); }
-    #hallPreview{ left:2%; top:25%; width:92%; flex-direction:row; gap:clamp(10px,2.5vw,16px); padding:clamp(10px,2.5vw,14px); 
-      background:rgba(5,9,28,.94); border:2px solid #7189ed; border-radius:6px; }
-    .thumb{ width:40%; aspect-ratio:16/10; }
-    .thumb .initials{ font-size:clamp(20px,5vw,32px); }
-    .hpInfo{ order:0; padding:0; flex:1; }
-    #hpCity{ font-size:clamp(13px,3.2vw,18px); }
-    #hpHall{ font-size:clamp(10px,2.2vw,13px); margin-top:clamp(6px,1.5vw,10px); }
-    #hpCountry{ font-size:clamp(9px,2vw,12px); margin-top:clamp(6px,1.5vw,10px); }
-    #hpFlag{ width:clamp(18px,4.5vw,26px); height:clamp(11px,2.8vw,16px); margin-right:clamp(4px,1vw,6px); 
-      vertical-align:clamp(-1px,-0.2vw,-2px); }
-    .previewLock{ font-size:clamp(20px,5vw,32px); letter-spacing:clamp(1px,0.3vw,2px); }
-    .hints{ font-size:clamp(9px,2vw,12px); }
-    #stageSelect .hints{ display:none; }
-    
-    /* Conductor select */
-    #conductorSelect .menuTitle{ font-size:clamp(16px,4vw,22px); }
-    #csPortrait{ left:2%; top:12%; bottom:auto; width:94%; height:auto; text-align:center; }
-    #csName{ font-size:clamp(18px,4.5vw,26px); text-align:center; letter-spacing:clamp(1px,0.15vw,2px); }
-    #csBio{ margin-top:clamp(12px,3vw,18px); width:100%; }
-    #csBio .bioHead{ margin-top:clamp(8px,2vw,12px); font-size:clamp(11px,2.5vw,14px); }
-    #csBio .bioText{ margin-top:clamp(4px,1vw,6px); font-size:clamp(10px,2.2vw,13px); letter-spacing:clamp(0.2px,0.06vw,1px); }
-    .portraitBox{ display:none; }
-    #condGrid{ left:2%; top:auto; bottom:2%; width:96%; height:auto; max-height:40%; padding:clamp(10px,2.5vw,16px); 
-      grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:clamp(6px,1.5vw,10px); overflow-y:auto; }
-    .condCard{ border-width:2px; }
-    .cthumb .initials{ font-size:clamp(18px,4.5vw,28px); }
-    .condCard .cname{ font-size:clamp(9px,2vw,12px); padding:clamp(3px,0.7vw,5px) clamp(2px,0.5vw,4px); }
-  }
-  
-  /* Portrait-specific adjustments */
-  @media (max-width: 900px) and (orientation: portrait) {
-    #hallPreview{ flex-direction:column; }
-    .thumb{ width:100%; }
-    #condGrid{ grid-template-columns:repeat(2,1fr); max-height:45%; }
   }
   
   /* Very small screens */
@@ -425,6 +381,67 @@
   .condCard.sel{ border-color:#39dfff; box-shadow:0 0 0 2px #39dfff,0 0 14px #39dfff; }
   .condCard.sel .cname{ color:var(--gold); }
   #conductorSelect .hints{ right:4%; bottom:2.2%; color:#fff; font-size:.58vw; }
+
+  /* mobile menu action bar (hidden on desktop) */
+  .mobileMenuBar{ display:none; }
+  .mapArea{ position:relative; }
+
+  /* mobile stage + conductor select (after desktop rules so overrides win) */
+  @media (max-width: 900px) and (orientation: portrait),
+         (max-width: 700px), (pointer:coarse) and (max-width:900px) {
+    #stageSelect, #conductorSelect{ display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start;
+      overflow-x:hidden; overflow-y:auto; -webkit-overflow-scrolling:touch;
+      padding:0 0 calc(4.5rem + env(safe-area-inset-bottom,0px)); }
+    #stageSelect .menuTitle, #conductorSelect .menuTitle{ position:relative; top:auto; left:auto; width:100%;
+      flex-shrink:0; padding:clamp(10px,2.5vw,14px) 1rem; font-size:clamp(14px,4vw,20px); white-space:normal; }
+    .mapArea{ flex-shrink:0; margin:0 1rem clamp(8px,2vw,12px); width:calc(100% - 2rem); aspect-ratio:16/10; }
+    #worldMap{ position:absolute; inset:0; left:auto; top:auto; width:100%; height:100%; }
+    #pins{ position:absolute; inset:0; left:auto; top:auto; width:100%; height:100%; z-index:4; }
+    .pin .flag{ width:clamp(28px,7vw,40px); height:clamp(17px,4.3vw,25px);
+      left:calc(-14px + var(--fx,0vw)); top:calc(-20px + var(--fy,0vw)); border-width:2px; }
+    .pin .nm{ width:clamp(72px,18vw,100px); font-size:clamp(9px,2.2vw,12px);
+      left:calc(-36px + var(--lx,0vw)); top:calc(-4px + var(--ly,0vw)); }
+    .pin{ min-width:44px; min-height:44px; }
+    #hallPreview{ position:relative; left:auto; top:auto; width:auto; flex-shrink:0; margin:0 1rem clamp(8px,2vw,12px);
+      flex-direction:column; gap:clamp(8px,2vw,12px); padding:clamp(10px,2.5vw,14px);
+      background:rgba(5,9,28,.94); border:2px solid #7189ed; border-radius:6px; pointer-events:none; }
+    #hallPreview .thumb{ width:100%; aspect-ratio:16/10; }
+    #hallPreview .thumb .initials{ font-size:clamp(20px,5vw,32px); }
+    #hallPreview .hpInfo{ order:0; padding:0; }
+    #hpCity{ font-size:clamp(13px,3.2vw,18px); }
+    #hpHall{ font-size:clamp(10px,2.2vw,13px); margin-top:clamp(6px,1.5vw,10px); }
+    #hpCountry{ font-size:clamp(9px,2vw,12px); margin-top:clamp(6px,1.5vw,10px); }
+    .previewLock{ font-size:clamp(20px,5vw,32px); }
+    #stageSelect .hints, #conductorSelect .hints{ display:none; }
+    .mobileMenuBar{ display:flex; position:fixed; left:0; right:0; bottom:0; z-index:20; gap:clamp(8px,2vw,12px);
+      padding:clamp(8px,2vw,12px) 1rem; padding-bottom:calc(clamp(8px,2vw,12px) + env(safe-area-inset-bottom,0px));
+      background:linear-gradient(transparent,rgba(0,0,8,.92) 24%); pointer-events:none; }
+    .mobileMenuBar .mobileNavBtn{ pointer-events:auto; flex:1; min-height:44px; margin:0;
+      font-size:clamp(10px,2.5vw,13px); padding:clamp(10px,2.5vw,14px); }
+    .mobileMenuBar .mobileNavPrimary{ background:linear-gradient(#d4a017,#a86800); border-color:#ffe680; color:#fff; }
+    .mobileMenuBar .mobileNavBtn:disabled{ opacity:.45; cursor:not-allowed; filter:none; }
+    #csPortrait{ position:relative; left:auto; top:auto; bottom:auto; width:auto; flex-shrink:0; order:1;
+      margin:0 1rem clamp(8px,2vw,12px); padding:clamp(10px,2.5vw,14px);
+      display:flex; flex-direction:row; align-items:flex-start; gap:clamp(10px,2.5vw,14px);
+      background:rgba(5,9,28,.94); border:2px solid #7189ed; border-radius:6px; text-align:left; pointer-events:none; }
+    #csName{ font-size:clamp(14px,3.5vw,20px); text-align:left; letter-spacing:clamp(0.5px,0.1vw,1px); }
+    #csBio{ margin-top:clamp(6px,1.5vw,10px); width:100%; }
+    #csBio .bioHead{ margin-top:clamp(6px,1.5vw,10px); font-size:clamp(9px,2vw,11px); }
+    #csBio .bioHead:first-child{ margin-top:0; }
+    #csBio .bioText{ margin-top:clamp(2px,0.6vw,4px); font-size:clamp(8px,2vw,10px); line-height:1.45; letter-spacing:0; }
+    .csDetail{ flex:1; min-width:0; }
+    #csPortrait .portraitBox{ display:block; position:relative; left:auto; bottom:auto; width:clamp(72px,22vw,96px); height:auto;
+      flex-shrink:0; aspect-ratio:3/4; overflow:hidden; }
+    #csPortrait .portraitBox > *{ position:absolute; inset:0; width:100%; height:100%; }
+    #csPortrait .portraitBox .initials{ font-size:clamp(22px,6vw,32px); }
+    #csPortrait .portraitBox img{ object-fit:cover; object-position:center top; filter:drop-shadow(2px 3px 0 rgba(0,0,0,.65)); }
+    #condGrid{ position:relative; left:auto; top:auto; bottom:auto; order:2; width:auto; height:auto; max-height:none;
+      flex:1 0 auto; margin:0 1rem; padding:0 0 clamp(8px,2vw,12px);
+      grid-template-columns:repeat(2,1fr); gap:clamp(8px,2vw,10px); }
+    #condGrid .condCard{ border-width:2px; min-height:44px; }
+    #condGrid .cthumb .initials{ font-size:clamp(18px,4.5vw,28px); }
+    #condGrid .condCard .cname{ font-size:clamp(9px,2vw,12px); padding:clamp(4px,1vw,6px) clamp(2px,0.5vw,4px); }
+  }
 </style>
 </head>
 <body>
@@ -495,9 +512,11 @@
 
     <!-- stage select -->
     <div id="stageSelect" class="overlay" style="display:none">
-      <div id="worldMap"><img id="mapImg" alt="" /></div>
       <h1 class="menuTitle">STAGE SELECT</h1>
-      <div id="pins"></div>
+      <div class="mapArea">
+        <div id="worldMap"><img id="mapImg" alt="" /></div>
+        <div id="pins"></div>
+      </div>
       <div id="hallPreview">
         <span class="thumb"><span id="hpInit" class="initials"></span><img id="hpInterior" alt="" /><span class="previewLock" aria-hidden="true">LOCKED</span></span>
         <div class="hpInfo">
@@ -507,6 +526,10 @@
         </div>
       </div>
       <div class="hints"><span class="pad"><b>✚</b>MOVE</span><span><b>A</b>SELECT</span><span><b>B</b>BACK</span></div>
+      <div class="mobileMenuBar" id="stageMobileBar">
+        <button type="button" class="mobileNavBtn" id="stageBackBtn">BACK</button>
+        <button type="button" class="mobileNavBtn mobileNavPrimary" id="stageSelectBtn">SELECT</button>
+      </div>
     </div>
 
     <!-- conductor select -->
@@ -517,19 +540,25 @@
         <div id="csHallName"></div>
       </div>
       <div id="csPortrait">
-        <div id="csName"></div>
-        <div id="csBio">
-          <div class="bioHead">Born</div>
-          <div class="bioText"><span id="csBornDate"></span><br><span id="csBornPlace"></span></div>
-          <div class="bioHead">Orchestra</div>
-          <div class="bioText" id="csOrchestra"></div>
-          <div class="bioHead">Style</div>
-          <div class="bioText" id="csStyle"></div>
-        </div>
         <span class="portraitBox"><span id="csInitials" class="initials"></span><img id="csPortraitImg" alt="" /></span>
+        <div class="csDetail">
+          <div id="csName"></div>
+          <div id="csBio">
+            <div class="bioHead">Born</div>
+            <div class="bioText"><span id="csBornDate"></span><br><span id="csBornPlace"></span></div>
+            <div class="bioHead">Orchestra</div>
+            <div class="bioText" id="csOrchestra"></div>
+            <div class="bioHead">Style</div>
+            <div class="bioText" id="csStyle"></div>
+          </div>
+        </div>
       </div>
       <div id="condGrid"></div>
       <div class="hints">◄ ▲ ▼ ► MOVE · ENTER SELECT · ESC BACK</div>
+      <div class="mobileMenuBar" id="condMobileBar">
+        <button type="button" class="mobileNavBtn" id="condBackBtn">BACK</button>
+        <button type="button" class="mobileNavBtn mobileNavPrimary" id="condContinueBtn">CONTINUE</button>
+      </div>
     </div>
 
     <!-- instructions -->
@@ -564,6 +593,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=58"></script>
+<script type="module" src="js/game.js?v=59"></script>
 </body>
 </html>

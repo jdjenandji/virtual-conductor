@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=58";
+import * as E from "./engine.js?v=59";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -94,6 +94,10 @@ $("instBackBtn").onclick=goStageSelect;
 $("retryBtn").onpointerdown=unlockGameplayAudio;
 $("retryBtn").onclick=beginGame;            // replay same hall + conductor
 $("menuBtn").onclick=goTitle;
+$("stageBackBtn").onclick=goConductorSelect;
+$("stageSelectBtn").onclick=()=>{ if(applySelection()) goInstructions(); };
+$("condBackBtn").onclick=goTitle;
+$("condContinueBtn").onclick=goStageSelect;
 window.addEventListener("keydown", onKey);
 resize(); window.addEventListener("resize", resize);
 loadBackdrop(); if(isMobileDevice()) showMobileWarning(); else startIntro();
@@ -164,14 +168,17 @@ function buildMenus(){
     `<button class="pin${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}" title="${h.locked?'Locked':'Select '+h.city}" style="left:${h.x}%;top:${h.y}%;--fx:${h.fx||0}vw;--fy:${h.fy||0}vw"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
   pins.querySelectorAll(".pin").forEach(p=>{ const i=+p.dataset.i;
     p.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
-    p.onclick=()=>{ if(HALLS[i].locked) return; selHall=i; refreshStageSel(); if(applySelection()) goInstructions(); }; });
+    p.onclick=()=>{ selHall=i; refreshStageSel();
+      if(isMobileDevice()) return;
+      if(HALLS[i].locked) return;
+      if(applySelection()) goInstructions(); }; });
   // conductor cards
   condGrid.innerHTML=CONDUCTORS.map((c,i)=>
     `<button class="condCard" data-i="${i}"><span class="cthumb"><span class="initials">${c.name[0]}</span><img alt=""></span><span class="cname">${c.name}</span></button>`).join("");
   condGrid.querySelectorAll(".condCard").forEach(card=>{ const i=+card.dataset.i;
     setImg(card.querySelector("img"), CONDUCTORS[i].portrait);
     card.onmouseenter=()=>{ selCond=i; refreshCondSel(); };
-    card.onclick=()=>{ selCond=i; refreshCondSel(); goStageSelect(); }; });
+    card.onclick=()=>{ selCond=i; refreshCondSel(); if(!isMobileDevice()) goStageSelect(); }; });
 }
 function refreshStageSel(){
   const h=HALLS[selHall];
@@ -179,6 +186,8 @@ function refreshStageSel(){
   $("hallPreview").classList.toggle("locked", !!h.locked);
   $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
+  const selBtn=$("stageSelectBtn");
+  if(selBtn){ selBtn.disabled=!!h.locked; selBtn.textContent=h.locked?"LOCKED":"SELECT"; }
 }
 function stepHall(dir){ selHall=(selHall+dir+HALLS.length)%HALLS.length; refreshStageSel(); }
 function refreshCondSel(){
