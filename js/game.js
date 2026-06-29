@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=57";
+import * as E from "./engine.js?v=58";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -95,8 +95,6 @@ $("retryBtn").onpointerdown=unlockGameplayAudio;
 $("retryBtn").onclick=beginGame;            // replay same hall + conductor
 $("menuBtn").onclick=goTitle;
 window.addEventListener("keydown", onKey);
-window.addEventListener("resize", checkOrientation);
-window.addEventListener("orientationchange", checkOrientation);
 resize(); window.addEventListener("resize", resize);
 loadBackdrop(); if(isMobileDevice()) showMobileWarning(); else startIntro();
 requestAnimationFrame(loop);
@@ -109,13 +107,7 @@ function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.sty
 function isMobileDevice(){ return navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
 function showMobileWarning(){ 
   state="mobilewarning"; showScreen("mobileWarning"); 
-  checkOrientation();
   startMobilePreview();
-}
-function checkOrientation(){
-  const isPortrait = window.innerHeight > window.innerWidth;
-  const hint=$("orientationHint");
-  if(hint) hint.classList.toggle("show", isPortrait);
 }
 async function startMobilePreview(){
   const pvid=$("mobilePreviewVideo"), overlay=$("mobilePreviewOverlay");

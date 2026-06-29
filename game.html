@@ -169,8 +169,6 @@
   #mobilePreview{ width:100%; max-width:28vw; aspect-ratio:4/3; margin:1vw auto; background:#000; border:2px solid #5f73c8; border-radius:6px; overflow:hidden; position:relative; }
   #mobilePreviewVideo{ width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
   #mobilePreviewOverlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.9vw; color:#9fb0ff; pointer-events:none; }
-  .orientationHint{ display:none; margin:.8vw 0; font-size:.75vw; color:#ffe66b; }
-  .orientationHint.show{ display:block; }
   @media (max-width:700px), (pointer:coarse){
     #mobileWarning{ position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; padding:1rem; }
     .mobileWarnBox{ width:min(88vw,36rem); padding:2rem 1.25rem; }
@@ -180,7 +178,6 @@
     #mobileWarning button{ font-size:.68rem; line-height:1.5; padding:.8rem 1rem; }
     #mobilePreview{ max-width:none; width:90%; margin:1rem auto; }
     #mobilePreviewOverlay{ font-size:.7rem; }
-    .orientationHint{ font-size:.65rem; margin:.5rem 0; }
   }
   .menuTitle{ position:absolute; top:1.3%; left:0; width:100%; text-align:center; z-index:5;
     font-size:2.45vw; color:#ffc66a; text-shadow:2px 2px #542600,0 0 10px #ff9a24; letter-spacing:.18vw; }
@@ -314,16 +311,6 @@
     #dyn{ width:8%; }
     .panel{ padding:6px 8px; }
     button{ min-height:40px; }
-  }
-  
-  /* Gameplay orientation banner */
-  #orientationBanner{ display:none; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:8;
-    background:rgba(0,0,0,.92); color:#ffe66b; padding:clamp(12px,3vw,20px) clamp(20px,5vw,32px);
-    border:2px solid var(--gold); border-radius:8px; text-align:center; font-size:clamp(13px,3.5vw,18px);
-    pointer-events:none; max-width:80%; }
-  #orientationBanner::before{ content:"📱"; display:block; font-size:clamp(32px,8vw,48px); margin-bottom:clamp(8px,2vw,12px); }
-  @media (orientation:portrait) {
-    body.gameplay #orientationBanner{ display:block; }
   }
   
   /* Touch-friendly enhancements */
@@ -479,19 +466,16 @@
 
     <div id="praise"></div>
     <div id="countLayer" class="hud"></div>
-    <div id="orientationBanner">Rotate to landscape for best experience</div>
-
     <!-- mobile welcome -->
     <div id="mobileWarning" class="overlay" style="display:none">
       <div class="mobileWarnBox">
         <div class="mobileWarnIcon" aria-hidden="true">🎼</div>
         <h1>WELCOME CONDUCTOR</h1>
-        <p>Position your camera so both hands are visible. Hold your device steady in landscape mode for the best conducting experience.</p>
+        <p>Position your camera so both hands are visible. Hold your device steady for the best conducting experience.</p>
         <div id="mobilePreview">
           <video id="mobilePreviewVideo" playsinline muted></video>
           <div id="mobilePreviewOverlay">Starting camera...</div>
         </div>
-        <div class="orientationHint" id="orientationHint">📱 Rotate to landscape for best experience</div>
         <button id="mobileContinueBtn">START CONDUCTING</button>
       </div>
     </div>
@@ -580,6 +564,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=57"></script>
+<script type="module" src="js/game.js?v=58"></script>
 </body>
 </html>
