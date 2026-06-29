@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Virtual Conductor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
@@ -166,6 +166,11 @@
   #mobileWarning h1{ margin:.8vw 0 1.1vw; font-size:2.15vw; color:var(--gold); text-shadow:3px 3px #803000; }
   #mobileWarning p{ margin:0 auto 1.6vw; max-width:38em; font-size:.82vw; line-height:1.65; color:#eef3ff; }
   #mobileWarning button{ font-size:.9vw; padding:.85vw 1.4vw; }
+  #mobilePreview{ width:100%; max-width:28vw; aspect-ratio:4/3; margin:1vw auto; background:#000; border:2px solid #5f73c8; border-radius:6px; overflow:hidden; position:relative; }
+  #mobilePreviewVideo{ width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  #mobilePreviewOverlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.9vw; color:#9fb0ff; pointer-events:none; }
+  .orientationHint{ display:none; margin:.8vw 0; font-size:.75vw; color:#ffe66b; }
+  .orientationHint.show{ display:block; }
   @media (max-width:700px), (pointer:coarse){
     #mobileWarning{ position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; padding:1rem; }
     .mobileWarnBox{ width:min(88vw,36rem); padding:2rem 1.25rem; }
@@ -173,6 +178,160 @@
     #mobileWarning h1{ margin:.8rem 0 1rem; font-size:1.25rem; line-height:1.45; }
     #mobileWarning p{ margin-bottom:1.5rem; font-size:.75rem; line-height:1.75; }
     #mobileWarning button{ font-size:.68rem; line-height:1.5; padding:.8rem 1rem; }
+    #mobilePreview{ max-width:none; width:90%; margin:1rem auto; }
+    #mobilePreviewOverlay{ font-size:.7rem; }
+    .orientationHint{ font-size:.65rem; margin:.5rem 0; }
+  }
+  .menuTitle{ position:absolute; top:1.3%; left:0; width:100%; text-align:center; z-index:5;
+    font-size:2.45vw; color:#ffc66a; text-shadow:2px 2px #542600,0 0 10px #ff9a24; letter-spacing:.18vw; }
+  
+  /* ===================== Comprehensive Mobile Optimization ===================== */
+  @media (max-width: 900px) and (orientation: portrait),
+         (max-width: 700px) {
+    /* Global mobile adjustments */
+    body{ -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+    
+    /* Stage: allow full viewport on mobile */
+    #stage{ width:100vw; height:100vh; height:100dvh; box-shadow:none; }
+    
+    /* HUD: Ensure readable text on small screens */
+    #scorebar{ font-size:clamp(10px,2.8vw,14px); gap:8vw; top:2%; }
+    #kobar{ top:8%; left:4%; width:92%; height:4%; }
+    #koCap .ko{ font-size:clamp(11px,3vw,16px); }
+    #koCap .t{ font-size:clamp(14px,4vw,20px); }
+    
+    /* Dynamics meter: smaller but visible */
+    #dyn{ width:7%; left:1%; top:25%; height:40%; }
+    #dyn .lt,.dyn .lb{ font-size:clamp(7px,1.5vw,10px); }
+    #dyn .lt2,#dyn .lb2{ font-size:clamp(8px,1.8vw,12px); }
+    #dynArrow{ border-top:clamp(6px,1.5vw,10px) solid transparent; border-bottom:clamp(6px,1.5vw,10px) solid transparent; 
+      border-left:clamp(8px,2vw,14px) solid var(--gold); }
+    
+    /* Bottom panels: more compact */
+    .panel{ padding:clamp(6px,1.5vw,10px) clamp(8px,2vw,12px); }
+    #tempo{ left:1%; bottom:2%; }
+    #tempo .h{ font-size:clamp(8px,1.8vw,11px); }
+    #tempoVal{ font-size:clamp(10px,2.5vw,14px); margin-top:clamp(3px,0.8vw,6px); }
+    #bpmVal{ font-size:clamp(7px,1.5vw,9px); margin-top:clamp(2px,0.6vw,4px); }
+    
+    #streak{ right:1%; bottom:2%; }
+    #streak .h{ font-size:clamp(8px,1.8vw,11px); }
+    #streakVal{ font-size:clamp(12px,3vw,16px); margin-top:clamp(3px,0.8vw,6px); }
+    
+    /* Timing meter */
+    #timing{ width:50%; bottom:2%; }
+    .judge{ font-size:clamp(11px,3vw,16px); height:auto; min-height:clamp(14px,3.5vw,18px); }
+    #track{ margin-top:clamp(4px,1vw,8px); height:clamp(5px,1.2vw,8px); }
+    #needle{ width:clamp(4px,1vw,6px); }
+    #timing .ends{ font-size:clamp(7px,1.5vw,10px); margin-top:clamp(3px,0.8vw,5px); }
+    
+    /* Overlays & buttons: touch-friendly */
+    .overlay{ gap:clamp(12px,3vw,20px); padding:1rem; }
+    .overlay h1{ font-size:clamp(18px,5vw,32px); }
+    .overlay .sub{ font-size:clamp(11px,2.5vw,14px); }
+    button{ font-size:clamp(11px,2.8vw,16px); padding:clamp(10px,2.5vw,16px) clamp(16px,4vw,24px); 
+      min-height:44px; border-width:2px; }
+    #loadStatus{ font-size:clamp(10px,2.2vw,13px); }
+    #countLayer{ font-size:clamp(48px,15vw,80px); }
+    #praise{ font-size:clamp(16px,5vw,28px); }
+    
+    /* Results */
+    .res{ font-size:clamp(11px,2.8vw,15px); }
+    #resRank{ font-size:clamp(40px,12vw,60px); }
+    .results-btns{ gap:clamp(10px,3vw,16px); flex-wrap:wrap; }
+    
+    /* Instructions */
+    .instPopup{ width:90%; padding:clamp(12px,3vw,20px); }
+    #instructions h1{ font-size:clamp(16px,4vw,24px); }
+    .instGrid{ gap:clamp(6px,1.5vw,10px); }
+    .instCard{ grid-template-columns:1fr; gap:clamp(6px,1.5vw,10px); padding:clamp(8px,2vw,12px); }
+    .instCard h2{ font-size:clamp(10px,2.2vw,13px); }
+    .instCard p{ font-size:clamp(9px,2vw,11px); }
+    .instCamera{ padding:clamp(8px,2vw,12px); font-size:clamp(9px,2vw,11px); }
+    .instBtns{ gap:clamp(10px,2.5vw,14px); flex-wrap:wrap; }
+    .instBtns button{ font-size:clamp(10px,2.5vw,13px); padding:clamp(8px,2vw,12px) clamp(12px,3vw,18px); }
+    
+    /* Title screen */
+    #titleLogo{ width:85%; max-height:45%; }
+    #titleText{ width:88%; }
+    #titleText .logoLine{ font-size:clamp(32px,12vw,60px); letter-spacing:clamp(-2px,-0.8vw,-4px); 
+      -webkit-text-stroke:clamp(1px,0.2vw,2px) #080808; }
+    #titleText .logoLine:first-child{ font-size:clamp(28px,11vw,55px); }
+    #titleText .logoLine:last-child{ font-size:clamp(34px,12.5vw,62px); }
+    #titleScreen .sub{ font-size:clamp(11px,3vw,16px); letter-spacing:clamp(1px,0.4vw,3px); }
+    #titleScreen .titleCredits{ font-size:clamp(8px,1.8vw,11px); bottom:10%; letter-spacing:clamp(1px,0.2vw,2px); }
+    #titleScreen button{ font-size:clamp(11px,2.5vw,14px); bottom:5%; }
+    
+    /* Stage select */
+    .menuTitle{ font-size:clamp(16px,4vw,24px); letter-spacing:clamp(1px,0.3vw,2px); }
+    #stageSelect .menuTitle{ font-size:clamp(14px,3.5vw,20px); padding:clamp(6px,1vw,8px) 0; }
+    #worldMap{ left:10%; top:15%; width:85%; height:70%; }
+    #pins{ left:10%; top:15%; width:85%; height:70%; }
+    .pin .flag{ width:clamp(24px,6vw,36px); height:clamp(15px,3.7vw,22px); left:calc(-1.25vw + var(--fx,0vw)); 
+      top:calc(-2.15vw + var(--fy,0vw)); border-width:1px; }
+    .pin .nm{ width:clamp(60px,15vw,90px); font-size:clamp(9px,2vw,12px); 
+      left:calc(-3.75vw + var(--lx,0vw)); top:calc(-.35vw + var(--ly,0vw)); }
+    #hallPreview{ left:2%; top:25%; width:92%; flex-direction:row; gap:clamp(10px,2.5vw,16px); padding:clamp(10px,2.5vw,14px); 
+      background:rgba(5,9,28,.94); border:2px solid #7189ed; border-radius:6px; }
+    .thumb{ width:40%; aspect-ratio:16/10; }
+    .thumb .initials{ font-size:clamp(20px,5vw,32px); }
+    .hpInfo{ order:0; padding:0; flex:1; }
+    #hpCity{ font-size:clamp(13px,3.2vw,18px); }
+    #hpHall{ font-size:clamp(10px,2.2vw,13px); margin-top:clamp(6px,1.5vw,10px); }
+    #hpCountry{ font-size:clamp(9px,2vw,12px); margin-top:clamp(6px,1.5vw,10px); }
+    #hpFlag{ width:clamp(18px,4.5vw,26px); height:clamp(11px,2.8vw,16px); margin-right:clamp(4px,1vw,6px); 
+      vertical-align:clamp(-1px,-0.2vw,-2px); }
+    .previewLock{ font-size:clamp(20px,5vw,32px); letter-spacing:clamp(1px,0.3vw,2px); }
+    .hints{ font-size:clamp(9px,2vw,12px); }
+    #stageSelect .hints{ display:none; }
+    
+    /* Conductor select */
+    #conductorSelect .menuTitle{ font-size:clamp(16px,4vw,22px); }
+    #csPortrait{ left:2%; top:12%; bottom:auto; width:94%; height:auto; text-align:center; }
+    #csName{ font-size:clamp(18px,4.5vw,26px); text-align:center; letter-spacing:clamp(1px,0.15vw,2px); }
+    #csBio{ margin-top:clamp(12px,3vw,18px); width:100%; }
+    #csBio .bioHead{ margin-top:clamp(8px,2vw,12px); font-size:clamp(11px,2.5vw,14px); }
+    #csBio .bioText{ margin-top:clamp(4px,1vw,6px); font-size:clamp(10px,2.2vw,13px); letter-spacing:clamp(0.2px,0.06vw,1px); }
+    .portraitBox{ display:none; }
+    #condGrid{ left:2%; top:auto; bottom:2%; width:96%; height:auto; max-height:40%; padding:clamp(10px,2.5vw,16px); 
+      grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:clamp(6px,1.5vw,10px); overflow-y:auto; }
+    .condCard{ border-width:2px; }
+    .cthumb .initials{ font-size:clamp(18px,4.5vw,28px); }
+    .condCard .cname{ font-size:clamp(9px,2vw,12px); padding:clamp(3px,0.7vw,5px) clamp(2px,0.5vw,4px); }
+  }
+  
+  /* Portrait-specific adjustments */
+  @media (max-width: 900px) and (orientation: portrait) {
+    #hallPreview{ flex-direction:column; }
+    .thumb{ width:100%; }
+    #condGrid{ grid-template-columns:repeat(2,1fr); max-height:45%; }
+  }
+  
+  /* Very small screens */
+  @media (max-width: 400px) {
+    #scorebar{ gap:4vw; font-size:10px; }
+    #kobar{ height:5%; }
+    #dyn{ width:8%; }
+    .panel{ padding:6px 8px; }
+    button{ min-height:40px; }
+  }
+  
+  /* Gameplay orientation banner */
+  #orientationBanner{ display:none; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:8;
+    background:rgba(0,0,0,.92); color:#ffe66b; padding:clamp(12px,3vw,20px) clamp(20px,5vw,32px);
+    border:2px solid var(--gold); border-radius:8px; text-align:center; font-size:clamp(13px,3.5vw,18px);
+    pointer-events:none; max-width:80%; }
+  #orientationBanner::before{ content:"📱"; display:block; font-size:clamp(32px,8vw,48px); margin-bottom:clamp(8px,2vw,12px); }
+  @media (orientation:portrait) {
+    body.gameplay #orientationBanner{ display:block; }
+  }
+  
+  /* Touch-friendly enhancements */
+  button,a,.pin,.condCard{ -webkit-tap-highlight-color:rgba(255,207,63,0.2); touch-action:manipulation; }
+  @media (hover:none) {
+    button:active{ transform:scale(0.97); filter:brightness(1.25); }
+    .pin:active .flag{ transform:scale(1.08); }
+    .condCard:active{ transform:scale(0.98); border-color:#39dfff; }
   }
   .menuTitle{ position:absolute; top:1.3%; left:0; width:100%; text-align:center; z-index:5;
     font-size:2.45vw; color:#ffc66a; text-shadow:2px 2px #542600,0 0 10px #ff9a24; letter-spacing:.18vw; }
@@ -320,14 +479,20 @@
 
     <div id="praise"></div>
     <div id="countLayer" class="hud"></div>
+    <div id="orientationBanner">Rotate to landscape for best experience</div>
 
-    <!-- mobile recommendation -->
+    <!-- mobile welcome -->
     <div id="mobileWarning" class="overlay" style="display:none">
       <div class="mobileWarnBox">
-        <div class="mobileWarnIcon" aria-hidden="true">▣</div>
-        <h1>DESKTOP RECOMMENDED</h1>
-        <p>For the best camera tracking, sound, and conducting experience, play Virtual Conductor on a desktop or laptop computer.</p>
-        <button id="mobileContinueBtn">SKIP — CONTINUE ON MOBILE</button>
+        <div class="mobileWarnIcon" aria-hidden="true">🎼</div>
+        <h1>WELCOME CONDUCTOR</h1>
+        <p>Position your camera so both hands are visible. Hold your device steady in landscape mode for the best conducting experience.</p>
+        <div id="mobilePreview">
+          <video id="mobilePreviewVideo" playsinline muted></video>
+          <div id="mobilePreviewOverlay">Starting camera...</div>
+        </div>
+        <div class="orientationHint" id="orientationHint">📱 Rotate to landscape for best experience</div>
+        <button id="mobileContinueBtn">START CONDUCTING</button>
       </div>
     </div>
 
@@ -415,6 +580,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=56"></script>
+<script type="module" src="js/game.js?v=57"></script>
 </body>
 </html>

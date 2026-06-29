@@ -40,7 +40,10 @@ export async function initTracking(){
   }
 }
 export async function startCamera(video){
-  const stream=await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:1280}, height:{ideal:720} }, audio:false });
+  const isMobile = /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+  const width = isMobile ? 640 : 1280;
+  const height = isMobile ? 480 : 720;
+  const stream=await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:width}, height:{ideal:height} }, audio:false });
   video.srcObject=stream; await video.play();
 }
 export function detect(video, now){
@@ -165,11 +168,13 @@ export function updateTrails(results, now){
 }
 export function drawTrails(ctx, canvas, now){
   const W=canvas.width, H=canvas.height;
+  const isMobile = W < 800 || /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent);
   ctx.save(); ctx.globalCompositeOperation="lighter"; ctx.lineCap="round"; ctx.lineJoin="round";
   for(const k in trails){
     const raw=trails[k]; if(raw.length<3) continue;
-    const pts=catmullResample(raw,5), N=pts.length;
-    const passes=[ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
+    const resampleRate = isMobile ? 3 : 5;
+    const pts=catmullResample(raw,resampleRate), N=pts.length;
+    const passes = isMobile ? [ {wm:3.0,am:0.1},{wm:1.0,am:0.75} ] : [ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
     for(const ps of passes){
       for(let i=1;i<N;i++){
         const p=pts[i], q=pts[i-1];
@@ -240,6 +245,7 @@ export function parseMidi(buf){
 
 /* ===================== Synth + audio graph ===================== */
 let audioCtx=null, scoreGain=null, analyser=null, noiseBuf=null;
+const isMobileDevice = ()=> /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 let MAX_VOICES=16, activeVoices=[];
 export function setMaxVoices(n){ MAX_VOICES=n; }
 export function ensureAudio(){
@@ -250,6 +256,7 @@ export function ensureAudio(){
   scoreGain.connect(analyser); analyser.connect(audioCtx.destination);
   noiseBuf=audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
   const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  if(isMobileDevice()) MAX_VOICES=Math.min(MAX_VOICES, 8);
   return audioCtx;
 }
 export const getAudioCtx=()=>audioCtx;

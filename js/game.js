@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=56";
+import * as E from "./engine.js?v=57";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -95,6 +95,8 @@ $("retryBtn").onpointerdown=unlockGameplayAudio;
 $("retryBtn").onclick=beginGame;            // replay same hall + conductor
 $("menuBtn").onclick=goTitle;
 window.addEventListener("keydown", onKey);
+window.addEventListener("resize", checkOrientation);
+window.addEventListener("orientationchange", checkOrientation);
 resize(); window.addEventListener("resize", resize);
 loadBackdrop(); if(isMobileDevice()) showMobileWarning(); else startIntro();
 requestAnimationFrame(loop);
@@ -105,7 +107,24 @@ function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.di
 /* ===================== Menus (title / conductor / stage select) ===================== */
 function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
 function isMobileDevice(){ return navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
-function showMobileWarning(){ state="mobilewarning"; showScreen("mobileWarning"); }
+function showMobileWarning(){ 
+  state="mobilewarning"; showScreen("mobileWarning"); 
+  checkOrientation();
+  startMobilePreview();
+}
+function checkOrientation(){
+  const isPortrait = window.innerHeight > window.innerWidth;
+  const hint=$("orientationHint");
+  if(hint) hint.classList.toggle("show", isPortrait);
+}
+async function startMobilePreview(){
+  const pvid=$("mobilePreviewVideo"), overlay=$("mobilePreviewOverlay");
+  if(!pvid) return;
+  try{
+    await E.startCamera(pvid);
+    if(overlay) overlay.style.display="none";
+  }catch(e){ if(overlay) overlay.textContent="Camera unavailable"; }
+}
 function startIntro(){
   state="intro";
   showScreen("introScreen");
@@ -309,10 +328,11 @@ function loop(){
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
-  if(MENU_STATES.has(state)){ fctx.clearRect(0,0,field.width,field.height); if(state==="instructions") drawInstructionPreview(now); return; }  // menus cover the stage
+  if(MENU_STATES.has(state)){ fctx.clearRect(0,0,field.width,field.height); if(state==="instructions") drawInstructionPreview(now); 
+    document.body.classList.remove("gameplay"); return; }
   const results=E.detect(video, now);
 
-  if(state==="countdown" && now>=countdownEnd){ state="playing"; playStart=now; lastScoreT=now; }
+  if(state==="countdown" && now>=countdownEnd){ state="playing"; playStart=now; lastScoreT=now; document.body.classList.add("gameplay"); }
 
   if(state==="playing"){
     // Beat mode: your beat rate → tempo (yourBPM / refBPM); hand height → volume
@@ -387,6 +407,7 @@ function endGame(){
   if(hasMusic && !song.paused) song.pause();
   setCameraPreview(false);
   setGameplayCamera(false);
+  document.body.classList.remove("gameplay");
   state="results";
   if(score>hi){ hi=score; localStorage.setItem("vc.hi", String(hi)); }
   const acc = playTime? Math.round(100*onTempoTotal/playTime) : 0;
