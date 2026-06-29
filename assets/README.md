@@ -15,7 +15,7 @@ data arrays at the top of `js/game.js`.
 
 The audio is routed through the analyser, so the **mirrored waveform highway** (center of the floor) reflects the music's loudness/phrasing in real time, scrolling toward the conductor.
 
-## Menu screens (Title → Stage Select → Conductor Select)
+## Menu screens (Title → Conductor Select → Stage Select)
 
 All optional — each has a drawn/CSS fallback, so the menus are fully playable
 with **zero** of these files. Use **pixel-art** style to match the
@@ -25,6 +25,7 @@ conductors: `karajan`, `bernstein`, `rattle`, `dutoit`, `ozawa`, `abbado`).
 
 | File | Used for | Notes |
 |---|---|---|
+| `intro.mp4` | Optional skippable intro before the select screens | Full-stage video, drawn with `object-fit: cover`. Use **START** to start with sound; browsers require that click/key gesture for audible playback. Missing or finished → proceeds to conductor select. Skip with the button or Esc. |
 | `title.png` | Title-screen wordmark | ~1280×720, transparent. Missing → the CSS `VIRTUAL CONDUCTOR` text logo. |
 | `world-map-dots.png` | Stage-select dotted map overlay | 1280×800 (16:10), transparent amber land dots. Missing → solid blue stage-select background with city pins. |
 | `world-map.png` | Source world-map art | 1280×800 (16:10). Kept as the source for regenerating the dotted overlay. |
@@ -54,7 +55,7 @@ python3 -m http.server 8000
 # → http://localhost:8000/game.html
 ```
 
-**START** → pick a **stage** on the world map → pick a **conductor** → allow the
+**START** → pick a **conductor** → pick a **stage** on the world map → allow the
 camera → wait for the 3-2-1, then conduct a steady beat. (Camera access is only
 requested *after* you pick a conductor.) On-time = ON TEMPO (streak climbs, KO
 bar fills); rushing = RUSHING, dragging = DRAGGING; raise/lower your hands for

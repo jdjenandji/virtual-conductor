@@ -3,15 +3,15 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=33";
+import * as E from "./engine.js?v=56";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
   stage: "VIENNA — GROSSER MUSIKVEREINSSAAL",
   conductor: "KARAJAN",
-  bpm: 120,                 // TARGET tempo you try to hold (rate 1.0 = on target)
+  bpm: 120,                 // TARGET tempo; bundled MP3 analyzes as a stable ~120 BPM reference
   gameSeconds: 99,
-  assets:{ backdrop:"assets/backdrop.png", music:"assets/music.mp3", piece:"assets/piece.mid" },
+  assets:{ backdrop:"assets/backdrop.png", music:"assets/music.mp3", piece:"assets/piece.mid", intro:"assets/intro.mp4" },
 };
 const $ = id => document.getElementById(id);
 
@@ -21,11 +21,11 @@ const $ = id => document.getElementById(id);
    `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
 const HALLS = [
   { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", x:51, y:38, fx:3.0, fy:1.45, lx:3.0, ly:3.15, backdrop:"assets/backdrop.png" },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", x:50, y:31, fx:-1.45,fy:-.1, lx:-1.45,ly:1.8, backdrop:"assets/halls/berlin.png" },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   x:27, y:39, fx:1.0, fy:1.25, lx:1.0, ly:2.95, backdrop:"assets/halls/newyork.png" },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada",x:26, y:31, fx:-.9, fy:-.15,lx:-.9, ly:1.75, backdrop:"assets/halls/montreal.png" },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  x:54, y:26, fx:1.1, fy:-.45,lx:1.1, ly:1.25, backdrop:"assets/halls/lahti.png" },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    x:86, y:39, fx:.85, fy:-.1, lx:.85, ly:1.75, backdrop:"assets/halls/tokyo.png" },
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", x:50, y:31, fx:-1.45,fy:-.1, lx:-1.45,ly:1.8, locked:true, backdrop:"assets/halls/berlin.png" },
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   x:27, y:39, fx:1.0, fy:1.25, lx:1.0, ly:2.95, locked:true, backdrop:"assets/halls/newyork.png" },
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada",x:26, y:31, fx:-.9, fy:-.15,lx:-.9, ly:1.75, locked:true, backdrop:"assets/halls/montreal.png" },
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  x:54, y:26, fx:1.1, fy:-.45,lx:1.1, ly:1.25, locked:true, backdrop:"assets/halls/lahti.png" },
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    x:86, y:39, fx:.85, fy:-.1, lx:.85, ly:1.75, locked:true, backdrop:"assets/halls/tokyo.png" },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
 // (assets/halls/<id>.mp3 / .mid) — falls back to the shared track + synth score.
@@ -42,15 +42,16 @@ const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
   { id:"ozawa",     name:"OZAWA",     born:["1 September 1935","Shenyang, China"], orchestra:"Boston Symphony Orchestra", style:"Fluid gesture, bright sonority, athletic drive." },
   { id:"abbado",    name:"ABBADO",    born:["26 June 1933","Milan, Italy"], orchestra:"Lucerne Festival Orchestra", style:"Transparent phrasing, chamber-like balance, lyric sweep." },
 ];
-for(const c of CONDUCTORS) c.portrait="assets/conductors/"+c.id+".png";
+for(const c of CONDUCTORS){ c.portrait="assets/conductors/"+c.id+".png"; c.hero="assets/conductors/"+c.id+"-hero.png"; }
 const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
-let selHall=1, selCond=0;   // menu cursor positions
+let selHall=0, selCond=0;   // menu cursor positions
 
 /* ---- tuning ---- */
-const RATE_MIN=0.77, RATE_MAX=1.30; // Beat mode: playbackRate = yourBPM / refBPM, clamped here
+const RATE_MIN=0.84, RATE_MAX=1.22; // Beat mode: playbackRate = yourBPM / refBPM, clamped here
 const RATE_EASE=0.05, VOL_EASE=0.12, STOP_RATE=0.6;
-const MATCH_WIN=0.25;               // on-tempo window around 1×
-const BEAT_AMP=0.04, BEAT_BUF=1;    // beat sensitivity + tempo smoothing (intervals averaged)
+const MATCH_WIN=0.20;               // on-tempo window around 1×
+const JUDGE_WIN=0.06;               // tighter HUD feedback; scoring remains forgiving
+const BEAT_AMP=0.04, BEAT_BUF=3;    // beat sensitivity + tempo smoothing (intervals averaged)
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
   "Inspired!","Exquisite!","Sublime!","Virtuoso!","Masterful!","Flawless!","Transcendent!","Legendary!"];
 const PRAISE_HOLD=3.5, PRAISE_COOLDOWN=7000;   // need 3.5s on-tempo, ≥7s between pop-ups
@@ -63,12 +64,14 @@ const BUILTIN={ notes:[
 ], lenBeats:16, bpm:100 };
 
 /* ---- DOM ---- */
-const video=$("video"), field=$("field"), fctx=field.getContext("2d"), back=$("backdrop"), song=$("song");
+const video=$("video"), gameCamera=$("gameCamera"), introVideo=$("introVideo"), playIntroBtn=$("playIntroBtn"), field=$("field"), fctx=field.getContext("2d"), preview=$("previewTrails"), pctx=preview.getContext("2d"), back=$("backdrop"), song=$("song");
 const pins=$("pins"), condGrid=$("condGrid");
 let hasMusic=false, levelHist=[], waveFrame=[];
 
 /* ---- state ---- */
-let state="title";                // title | stageselect | conductorselect | loading | countdown | playing | results
+let state="intro";                // mobilewarning | intro | title | stageselect | conductorselect | instructions | loading | countdown | playing | results
+let introDone=false;
+let cameraReady=false, cameraStarting=null, trackingReady=false, trackingStarting=null;
 let piece=BUILTIN, loopBeats=16;
 let curRate=1, curVol=0.8, volTarget=0.8, scoreBeat=-1e-4, lastScoreT=0, lastFrameT=0;
 let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
@@ -77,28 +80,67 @@ let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
 
 /* ===================== boot ===================== */
-const MENU_STATES=new Set(["title","stageselect","conductorselect"]);
-const SCREENS=["titleScreen","stageSelect","conductorSelect","loadScreen","results"];
+const MENU_STATES=new Set(["mobilewarning","intro","title","stageselect","conductorselect","instructions"]);
+const SCREENS=["mobileWarning","introScreen","titleScreen","stageSelect","conductorSelect","instructions","loadScreen","results"];
 E.setBeatParams(BEAT_AMP, BEAT_BUF);   // Beat mode tuning
 buildMenus();
-$("toStageBtn").onclick=goStageSelect;
+$("mobileContinueBtn").onclick=startIntro;
+$("playIntroBtn").onclick=playIntro;
+$("skipIntroBtn").onclick=skipIntro;
+$("toStageBtn").onclick=goConductorSelect;
+$("instStartBtn").onpointerdown=unlockGameplayAudio;
+$("instStartBtn").onclick=beginGame;
+$("instBackBtn").onclick=goStageSelect;
+$("retryBtn").onpointerdown=unlockGameplayAudio;
 $("retryBtn").onclick=beginGame;            // replay same hall + conductor
 $("menuBtn").onclick=goTitle;
 window.addEventListener("keydown", onKey);
 resize(); window.addEventListener("resize", resize);
-loadBackdrop(); showScreen("titleScreen");
+loadBackdrop(); if(isMobileDevice()) showMobileWarning(); else startIntro();
 requestAnimationFrame(loop);
 
-function resize(){ field.width=1280; field.height=800; }
+function resize(){ field.width=1280; field.height=800; preview.width=640; preview.height=480; }
 function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.display="none"; }; back.src=CONFIG.assets.backdrop; }
 
-/* ===================== Menus (title / stage / conductor select) ===================== */
+/* ===================== Menus (title / conductor / stage select) ===================== */
 function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
+function isMobileDevice(){ return navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
+function showMobileWarning(){ state="mobilewarning"; showScreen("mobileWarning"); }
+function startIntro(){
+  state="intro";
+  showScreen("introScreen");
+  if(!introVideo){ introDone=true; goConductorSelect(); return; }
+  introDone=false;
+  if(playIntroBtn) playIntroBtn.style.display="";
+  $("skipIntroBtn").style.display="none";
+  introVideo.src=CONFIG.assets.intro; introVideo.currentTime=0; introVideo.muted=false; introVideo.volume=1;
+  introVideo.onended=finishIntro; introVideo.onerror=()=>{ introDone=true; goConductorSelect(); };
+  const p=introVideo.play(); if(p && p.then) p.then(()=>{ if(playIntroBtn) playIntroBtn.style.display="none"; $("skipIntroBtn").style.display=""; }).catch(()=>{});
+}
+function playIntro(){
+  if(state!=="intro" || !introVideo) return;
+  if(introDone){ goConductorSelect(); return; }
+  introVideo.muted=false; introVideo.volume=1;
+  const p=introVideo.play(); if(p && p.then) p.then(()=>{ if(playIntroBtn) playIntroBtn.style.display="none"; $("skipIntroBtn").style.display=""; }).catch(()=>{});
+}
+function finishIntro(){
+  if(state!=="intro") return;
+  introDone=true;
+  if(playIntroBtn) playIntroBtn.style.display="";
+  $("skipIntroBtn").style.display="none";
+}
+function skipIntro(){
+  if(state!=="intro") return;
+  if(introVideo) introVideo.pause();
+  introDone=true;
+  goConductorSelect();
+}
 
 // hide a broken <img> (mirrors the backdrop onerror), then (re)load src
-function setImg(el, src){ if(!el) return; const ph=el.parentElement?.querySelector(".initials"); el.style.display="";
+function setImg(el, src, fallback){ if(!el) return; const ph=el.parentElement?.querySelector(".initials"); el.style.display="";
   el.onload=()=>{ if(ph) ph.style.display="none"; };
-  el.onerror=()=>{ el.style.display="none"; if(ph) ph.style.display="flex"; }; el.src=src; }
+  el.onerror=()=>{ if(fallback && el.src.indexOf(fallback)===-1){ el.onerror=null; setImg(el, fallback); return; }
+    el.style.display="none"; if(ph) ph.style.display="flex"; }; el.src=src; }
 
 function buildMenus(){
   // title logo: if it loads, swap out the CSS-text wordmark; if not, hide the img
@@ -108,56 +150,80 @@ function buildMenus(){
   setImg($("mapImg"), "assets/world-map-dots.png");
   // world-map pins
   pins.innerHTML=HALLS.map((h,i)=>
-    `<button class="pin" data-i="${i}" style="left:${h.x}%;top:${h.y}%;--fx:${h.fx||0}vw;--fy:${h.fy||0}vw;--lx:${h.lx||0}vw;--ly:${h.ly||0}vw"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
+    `<button class="pin${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}" title="${h.locked?'Locked':'Select '+h.city}" style="left:${h.x}%;top:${h.y}%;--fx:${h.fx||0}vw;--fy:${h.fy||0}vw"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
   pins.querySelectorAll(".pin").forEach(p=>{ const i=+p.dataset.i;
     p.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
-    p.onclick=()=>{ selHall=i; refreshStageSel(); goConductorSelect(); }; });
+    p.onclick=()=>{ if(HALLS[i].locked) return; selHall=i; refreshStageSel(); if(applySelection()) goInstructions(); }; });
   // conductor cards
   condGrid.innerHTML=CONDUCTORS.map((c,i)=>
     `<button class="condCard" data-i="${i}"><span class="cthumb"><span class="initials">${c.name[0]}</span><img alt=""></span><span class="cname">${c.name}</span></button>`).join("");
   condGrid.querySelectorAll(".condCard").forEach(card=>{ const i=+card.dataset.i;
     setImg(card.querySelector("img"), CONDUCTORS[i].portrait);
     card.onmouseenter=()=>{ selCond=i; refreshCondSel(); };
-    card.onclick=()=>{ selCond=i; refreshCondSel(); applySelection(); beginGame(); }; });
+    card.onclick=()=>{ selCond=i; refreshCondSel(); goStageSelect(); }; });
 }
 function refreshStageSel(){
   const h=HALLS[selHall];
   pins.querySelectorAll(".pin").forEach((p,i)=>p.classList.toggle("sel", i===selHall));
+  $("hallPreview").classList.toggle("locked", !!h.locked);
   $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
 }
+function stepHall(dir){ selHall=(selHall+dir+HALLS.length)%HALLS.length; refreshStageSel(); }
 function refreshCondSel(){
   const c=CONDUCTORS[selCond], h=HALLS[selHall];
   condGrid.querySelectorAll(".condCard").forEach((el,i)=>el.classList.toggle("sel", i===selCond));
-  $("csName").textContent=c.name; $("csInitials").textContent=c.name[0]; setImg($("csPortraitImg"), c.portrait);
+  $("csName").textContent=c.name; $("csInitials").textContent=c.name[0]; setImg($("csPortraitImg"), c.hero, c.portrait);
   $("csBornDate").textContent=c.born[0]; $("csBornPlace").textContent=c.born[1]; $("csOrchestra").textContent=c.orchestra; $("csStyle").textContent=c.style;
   $("csHallName").textContent=h.city+" — "+h.hallName; $("csHallInit").textContent=h.city[0]; setImg($("csHallImg"), h.interior);
 }
-function goTitle(){ state="title"; showScreen("titleScreen"); }
-function goStageSelect(){ state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
-function goConductorSelect(){ state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
+function setCameraPreview(on){ $("stage").classList.toggle("cameraLive", !!on); if(!on) pctx.clearRect(0,0,preview.width,preview.height); }
+function setGameplayCamera(on){ $("stage").classList.toggle("gameplayCamera", !!on);
+  if(on && video.srcObject){ if(gameCamera.srcObject!==video.srcObject) gameCamera.srcObject=video.srcObject; gameCamera.play().catch(()=>{}); }
+  else if(!on) gameCamera.pause(); }
+function goTitle(){ setCameraPreview(false); setGameplayCamera(false); state="title"; showScreen("titleScreen"); }
+function goStageSelect(){ setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
+function goConductorSelect(){ setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
+function goInstructions(){ state="instructions"; refreshInstructions(); E.resetTrails(); showScreen("instructions"); setCameraPreview(true);
+  ensureCamera().then(ensureTracking).catch(e=>{ $("instCamera").textContent="CAMERA/TRAIL ERROR: "+e.message; }); }
+function refreshInstructions(){
+  $("instCamera").textContent="CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW";
+}
+async function ensureCamera(){
+  if(cameraReady) return;
+  if(!cameraStarting) cameraStarting=E.startCamera(video).then(()=>{ cameraReady=true; }).finally(()=>{ cameraStarting=null; });
+  await cameraStarting;
+}
+async function ensureTracking(){
+  if(trackingReady) return;
+  if(!trackingStarting) trackingStarting=E.initTracking().then(()=>{ trackingReady=true; }).finally(()=>{ trackingStarting=null; });
+  await trackingStarting;
+}
 
 // write the chosen hall + conductor into CONFIG (per-hall music/piece, shared fallback)
 function applySelection(){
   const h=HALLS[selHall], c=CONDUCTORS[selCond];
+  if(h.locked) return false;
   CONFIG.stage=h.city+" — "+h.hallName.toUpperCase();
   CONFIG.conductor=c.name;
   CONFIG.assets.backdrop=h.backdrop;
   CONFIG.assets.music=h.music||SHARED_MUSIC;
   CONFIG.assets.piece=h.piece||SHARED_PIECE;
   loadBackdrop();
+  return true;
 }
 
 function onKey(e){
   if(!MENU_STATES.has(state)) return;
   if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
-  if(state==="title"){ if(e.key==="Enter"||e.key===" ") goStageSelect(); return; }
+  if(state==="mobilewarning"){ if(e.key==="Enter"||e.key===" ") startIntro(); return; }
+  if(state==="intro"){ if(e.key==="Escape") skipIntro(); else if(e.key==="Enter"||e.key===" ") playIntro(); return; }
+  if(state==="title"){ if(e.key==="Enter"||e.key===" ") goConductorSelect(); return; }
   if(state==="stageselect"){
-    const N=HALLS.length;
-    if(e.key==="ArrowRight"||e.key==="ArrowDown"){ selHall=(selHall+1)%N; refreshStageSel(); }
-    else if(e.key==="ArrowLeft"||e.key==="ArrowUp"){ selHall=(selHall+N-1)%N; refreshStageSel(); }
-    else if(e.key==="Enter"||e.key===" ") goConductorSelect();
-    else if(e.key==="Escape") goTitle();
+    if(e.key==="ArrowRight"||e.key==="ArrowDown") stepHall(1);
+    else if(e.key==="ArrowLeft"||e.key==="ArrowUp") stepHall(-1);
+    else if(e.key==="Enter"||e.key===" "){ if(applySelection()) goInstructions(); }
+    else if(e.key==="Escape") goConductorSelect();
     return;
   }
   if(state==="conductorselect"){
@@ -166,21 +232,33 @@ function onKey(e){
     else if(e.key==="ArrowLeft"){ selCond=(selCond+N-1)%N; refreshCondSel(); }
     else if(e.key==="ArrowDown"){ selCond=(selCond+cols)%N; refreshCondSel(); }
     else if(e.key==="ArrowUp"){ selCond=(selCond+N-cols)%N; refreshCondSel(); }
-    else if(e.key==="Enter"||e.key===" "){ applySelection(); beginGame(); }
+    else if(e.key==="Enter"||e.key===" ") goStageSelect();
+    else if(e.key==="Escape") goTitle();
+    return;
+  }
+  if(state==="instructions"){
+    if(e.key==="Enter"||e.key===" ") beginGame();
     else if(e.key==="Escape") goStageSelect();
   }
 }
 
 async function beginGame(){
-  if(state!=="conductorselect" && state!=="results") return;
+  if(state!=="instructions" && state!=="results") return;
+  setCameraPreview(false);
   state="loading"; showScreen("loadScreen"); setStatus("Loading model…");
-  try{ E.ensureAudio(); await E.resume(); await E.initTracking(); await E.startCamera(video); }
-  catch(e){ setStatus("Camera/model error: "+e.message); state="conductorselect"; showScreen("conductorSelect"); return; }
+  let musicLoad;
+  try{
+    unlockGameplayAudio();
+    const audioReady=E.resume(); musicLoad=pendingMusicLoad;
+    await audioReady; await ensureCamera(); await ensureTracking();
+  }
+  catch(e){ song.pause(); pendingMusicLoad=null; state="instructions"; showScreen("instructions"); setCameraPreview(cameraReady); $("instCamera").textContent="CAMERA/MODEL ERROR: "+e.message; return; }
   // prefer a dropped MP3 (Recording mode); else fall back to the synth score
-  hasMusic=await tryLoadMusic();
+  hasMusic=await musicLoad;
+  pendingMusicLoad=null;
   console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc);
-  if(hasMusic){ song.loop=true; song.volume=1; song.preservesPitch=true; song.webkitPreservesPitch=true; song.currentTime=0;
-    try{ E.connectMedia(song); }catch(e){ console.warn("[VC] connectMedia failed:", e.message); hasMusic=false; } }
+  song.pause();
+  if(hasMusic){ song.currentTime=0; }
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
@@ -188,6 +266,7 @@ async function beginGame(){
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
   E.resetBeats(); E.resetTrails(); E.resetMotion();
   setStatus(""); showScreen(null);
+  setGameplayCamera(true);
   state="countdown"; countdownEnd=performance.now()+3000;
 }
 async function loadPiece(){
@@ -203,13 +282,34 @@ function tryLoadMusic(){
     setTimeout(()=>res(song.readyState>=2), 3500);
   });
 }
+let pendingMusicLoad=null;
+function unlockGameplayAudio(){
+  if(state!=="instructions" && state!=="results") return;
+  E.ensureAudio(); E.resume();
+  if(!pendingMusicLoad) pendingMusicLoad=primeMusic(); // pointerdown preserves mobile's short activation window
+}
+function primeMusic(){
+  const loaded=tryLoadMusic();
+  song.loop=true; song.volume=1; song.preservesPitch=true; song.webkitPreservesPitch=true;
+  try{ E.connectMedia(song); E.setMasterVolume(0); }
+  catch(e){ console.warn("[VC] connectMedia failed:", e.message); return Promise.resolve(false); }
+  const p=song.play(); if(p && p.catch) p.catch(e=>console.warn("[VC] mobile audio unlock failed:", e.message));
+  return loaded;
+}
+function drawInstructionPreview(now){
+  pctx.clearRect(0,0,preview.width,preview.height);
+  if(!cameraReady || !trackingReady) return;
+  const results=E.detect(video, now);
+  E.updateTrails(results, now);
+  E.drawTrails(pctx, preview, now);
+}
 
 /* ===================== main loop ===================== */
 function loop(){
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
-  if(MENU_STATES.has(state)){ fctx.clearRect(0,0,field.width,field.height); return; }  // menus cover the stage
+  if(MENU_STATES.has(state)){ fctx.clearRect(0,0,field.width,field.height); if(state==="instructions") drawInstructionPreview(now); return; }  // menus cover the stage
   const results=E.detect(video, now);
 
   if(state==="countdown" && now>=countdownEnd){ state="playing"; playStart=now; lastScoreT=now; }
@@ -228,7 +328,7 @@ function loop(){
     E.setMasterVolume(curVol);
     if(hasMusic){
       song.playbackRate=E.clamp(curRate,0.25,3);
-      if(moving && song.paused) song.play().catch(()=>{});
+      if(moving && song.paused){ E.resume(); song.play().catch(()=>{}); }
       else if(!moving && curVol<0.04 && !song.paused) song.pause();
     } else {
       advanceScore(now, moving);               // synth-score fallback
@@ -263,10 +363,13 @@ function scoreTick(dt, moving){
   if(dt<=0) return;
   playTime+=dt;
   const d=curRate-1;                                // target = natural 1× (DRAGGING <1, RUSHING >1)
-  const on = moving && Math.abs(d)<MATCH_WIN;
-  if(on){ onTempoTotal+=dt; combo++; score+=Math.round(dt*150*(1+Math.min(combo,400)/120));
-    ko=E.clamp(ko+10*dt,0,100); judge={ text:"ON TEMPO!", cls:"perfect", dev:d };
-    onTempoRun+=dt;                                 // sustained on-tempo → occasional praise
+  const scoring = moving && Math.abs(d)<MATCH_WIN;
+  const onTempo = moving && Math.abs(d)<JUDGE_WIN;
+  if(scoring){ onTempoTotal+=dt; combo++; score+=Math.round(dt*150*(1+Math.min(combo,400)/120));
+    ko=E.clamp(ko+10*dt,0,100);
+    judge=onTempo ? { text:"ON TEMPO!", cls:"perfect", dev:d }
+                  : { text:d<0?"DRAGGING":"RUSHING", cls:d<0?"early":"late", dev:d };
+    if(onTempo) onTempoRun+=dt; else onTempoRun=0;  // sustained on-tempo → occasional praise
     const now=performance.now();
     if(onTempoRun>=PRAISE_HOLD && now-lastPraise>=PRAISE_COOLDOWN){ showPraise(); lastPraise=now; onTempoRun=0; }
   } else { combo=0; onTempoRun=0; ko=E.clamp(ko-8*dt,0,100);
@@ -282,6 +385,8 @@ function showPraise(){
 
 function endGame(){
   if(hasMusic && !song.paused) song.pause();
+  setCameraPreview(false);
+  setGameplayCamera(false);
   state="results";
   if(score>hi){ hi=score; localStorage.setItem("vc.hi", String(hi)); }
   const acc = playTime? Math.round(100*onTempoTotal/playTime) : 0;
