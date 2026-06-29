@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=58";
+import * as E from "./engine.js?v=59";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -146,7 +146,7 @@ function buildMenus(){
   const tl=$("titleLogo");
   if(tl){ tl.onload=()=>{ const t=$("titleText"); if(t) t.style.display="none"; };
           tl.onerror=()=>{ tl.style.display="none"; }; tl.src="assets/title.png"; }
-  setImg($("mapImg"), "assets/world-map-dots.png");
+  setImg($("mapImg"), "assets/world-map.png");
   // world-map pins
   pins.innerHTML=HALLS.map((h,i)=>
     `<button class="pin${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}" title="${h.locked?'Locked':'Select '+h.city}" style="left:${h.x}%;top:${h.y}%;--fx:${h.fx||0}vw;--fy:${h.fy||0}vw"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");

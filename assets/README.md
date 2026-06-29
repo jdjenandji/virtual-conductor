@@ -27,8 +27,8 @@ conductors: `karajan`, `bernstein`, `rattle`, `dutoit`, `ozawa`, `abbado`).
 |---|---|---|
 | `intro.mp4` | Optional skippable intro before the select screens | Full-stage video, drawn with `object-fit: cover`. Use **START** to start with sound; browsers require that click/key gesture for audible playback. Missing or finished → proceeds to conductor select. Skip with the button or Esc. |
 | `title.png` | Title-screen wordmark | ~1280×720, transparent. Missing → the CSS `VIRTUAL CONDUCTOR` text logo. |
-| `world-map-dots.png` | Stage-select dotted map overlay | 1280×800 (16:10), transparent amber land dots. Missing → solid blue stage-select background with city pins. |
-| `world-map.png` | Source world-map art | 1280×800 (16:10). Kept as the source for regenerating the dotted overlay. |
+| `world-map.png` | Stage-select illustrated world map | 1280×800 (16:10), full-color map art. Missing → solid blue stage-select background with city pins. |
+| `world-map-dots.png` | Legacy dotted map overlay | 1280×800 (16:10), retained as an unused alternate asset. |
 | `halls/<id>.png` | A hall's gameplay backdrop **and** its select-screen preview | 1280×800. Vienna's gameplay backdrop is the top-level `backdrop.png`, but its map preview uses `halls/vienna.png`. Missing → text-only preview + initial letter. |
 | `halls/<id>.mp3` | Optional per-hall track | Played in Recording mode when that hall is chosen. Missing → falls back to the shared `music.mp3`, then the synth score. |
 | `halls/<id>.mid` | Optional per-hall MIDI | Used by the synth fallback for that hall. Missing → shared `piece.mid` → Ode to Joy. |
