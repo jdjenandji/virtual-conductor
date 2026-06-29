@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=56";
+import * as E from "./engine.js?v=58";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -84,7 +84,6 @@ const MENU_STATES=new Set(["mobilewarning","intro","title","stageselect","conduc
 const SCREENS=["mobileWarning","introScreen","titleScreen","stageSelect","conductorSelect","instructions","loadScreen","results"];
 E.setBeatParams(BEAT_AMP, BEAT_BUF);   // Beat mode tuning
 buildMenus();
-$("mobileContinueBtn").onclick=startIntro;
 $("playIntroBtn").onclick=playIntro;
 $("skipIntroBtn").onclick=skipIntro;
 $("toStageBtn").onclick=goConductorSelect;
@@ -104,7 +103,7 @@ function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.di
 
 /* ===================== Menus (title / conductor / stage select) ===================== */
 function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
-function isMobileDevice(){ return navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
+function isMobileDevice(){ return matchMedia("(max-width:700px), (pointer:coarse)").matches || navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
 function showMobileWarning(){ state="mobilewarning"; showScreen("mobileWarning"); }
 function startIntro(){
   state="intro";
@@ -216,7 +215,7 @@ function applySelection(){
 function onKey(e){
   if(!MENU_STATES.has(state)) return;
   if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
-  if(state==="mobilewarning"){ if(e.key==="Enter"||e.key===" ") startIntro(); return; }
+  if(state==="mobilewarning") return;
   if(state==="intro"){ if(e.key==="Escape") skipIntro(); else if(e.key==="Enter"||e.key===" ") playIntro(); return; }
   if(state==="title"){ if(e.key==="Enter"||e.key===" ") goConductorSelect(); return; }
   if(state==="stageselect"){
