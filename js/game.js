@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=66";
+import * as E from "./engine.js?v=67";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -48,10 +48,11 @@ let selHall=0, selCond=0;   // menu cursor positions
 
 /* ---- tuning ---- */
 const RATE_MIN=0.84, RATE_MAX=1.22;
-const RATE_EASE=0.1, VOL_ATTACK=0.35, VOL_RELEASE=0.22;
-const MATCH_WIN=0.20;               // on-tempo window around 1×
-const JUDGE_WIN=0.06;               // tighter HUD feedback; scoring remains forgiving
-const BEAT_AMP=0.04, BEAT_BUF=3, HAND_MOTION_MIN=0.025;    // beat tempo; hand speed gate for audio
+const RATE_EASE=0.15, VOL_ATTACK=0.4, VOL_RELEASE=0.35;
+const RATE_CHG_MIN=0.012, VOL_CHG_MIN=0.02;
+const MATCH_WIN=0.20, JUDGE_WIN=0.06;
+const BEAT_AMP=0.04, BEAT_BUF=3;
+const HAND_MOTION_MIN=0.045, MOTION_TEMPO_SCALE=0.55;
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
   "Inspired!","Exquisite!","Sublime!","Virtuoso!","Masterful!","Flawless!","Transcendent!","Legendary!"];
 const PRAISE_HOLD=3.5, PRAISE_COOLDOWN=7000;   // need 3.5s on-tempo, ≥7s between pop-ups
@@ -78,6 +79,7 @@ let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
 let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
+let musicPlaying=false, lastVolSent=-1, hudTick=0;
 
 /* ===================== boot ===================== */
 const MENU_STATES=new Set(["intro","title","stageselect","conductorselect","instructions"]);
@@ -102,7 +104,11 @@ resize(); window.addEventListener("resize", resize);
 loadBackdrop(); startIntro();
 requestAnimationFrame(loop);
 
-function resize(){ field.width=1280; field.height=800; preview.width=640; preview.height=480; }
+function resize(){
+  const mob=isMobileDevice();
+  field.width=mob?640:1280; field.height=mob?400:800;
+  preview.width=mob?480:640; preview.height=mob?360:480;
+}
 function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.display="none"; }; back.src=CONFIG.assets.backdrop; }
 
 /* ===================== Menus (title / conductor / stage select) ===================== */
@@ -271,18 +277,16 @@ async function beginGame(){
   // prefer a dropped MP3 (Recording mode); else fall back to the synth score
   hasMusic=await musicLoad;
   pendingMusicLoad=null;
-  console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc, "direct", E.isDirectMedia());
-  if(hasMusic){
-    song.currentTime=0; song.pause(); muteSong();
-    try{ await song.play(); song.pause(); song.currentTime=0; muteSong(); }catch(e){ console.warn("[VC] warm unlock:", e.message); }
-  }else song.pause();
+  console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc);
+  if(hasMusic){ song.currentTime=0; song.pause(); muteSong(); }
+  else song.pause();
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
   E.resetBeats(); E.resetTrails(); E.resetMotion();
-  curRate=1;
+  musicPlaying=false; lastVolSent=-1; curRate=1;
   setStatus(""); showScreen(null);
   setGameplayCamera(true);
   state="countdown"; countdownEnd=performance.now()+3000;
@@ -303,14 +307,11 @@ function tryLoadMusic(){
   });
 }
 let pendingMusicLoad=null;
-function muteSong(){
-  if(E.isDirectMedia()) song.volume=0;
-  else E.setMasterVolume(0);
-}
+function muteSong(){ lastVolSent=0; E.setMasterVolume(0); }
 function setSongAudible(v){
   const vol=E.clamp(v,0,1);
-  if(E.isDirectMedia()) song.volume=vol;
-  else E.setMasterVolume(vol);
+  if(vol>0 && Math.abs(vol-lastVolSent)<VOL_CHG_MIN) return;
+  lastVolSent=vol; E.setMasterVolume(vol);
 }
 function preloadMusic(){
   song.loop=true; song.preservesPitch=true; song.webkitPreservesPitch=true;
@@ -319,12 +320,13 @@ function preloadMusic(){
 function unlockGameplayAudio(){
   E.ensureAudio(); E.unlockSession(); E.resume();
   try{ E.connectMedia(song); }catch(e){ console.warn("[VC] connectMedia failed:", e.message); }
-  song.volume=0;
+  muteSong();
   if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
-  // iOS: touch-unlock the media element silently during the user gesture (no audible output)
+  // iOS: silent unlock during the user gesture (muted play → pause)
   if(song.readyState>=2 && song.paused){
+    const wasMuted=song.muted; song.muted=true;
     const p=song.play();
-    if(p&&p.then) p.then(()=>{ song.pause(); song.currentTime=0; muteSong(); }).catch(()=>{});
+    if(p&&p.then) p.then(()=>{ song.pause(); song.currentTime=0; song.muted=wasMuted; muteSong(); }).catch(()=>{ song.muted=wasMuted; });
   }
 }
 function drawInstructionPreview(now){
@@ -344,25 +346,28 @@ function loop(){
     document.body.classList.remove("gameplay"); return; }
   const results=E.detect(video, now);
 
-  if(state==="loading" || state==="countdown") muteSong();
+  if(state==="loading" || state==="countdown"){
+    if(hasMusic && !song.paused){ song.pause(); musicPlaying=false; }
+    muteSong();
+  }
 
   if(state==="countdown" && now>=countdownEnd){
     state="playing"; playStart=now; lastScoreT=now; document.body.classList.add("gameplay");
-    E.ensureAudio(); E.resume();
-    curVol=0; volTarget=0.8; muteSong();
+    curVol=0; volTarget=0.8; muteSong(); musicPlaying=false; lastVolSent=-1;
   }
 
   if(state==="playing"){
-    E.ensureAudio();
     const motionThr=isMobileDevice()?HAND_MOTION_MIN:E.MOTION_MIN;
-    const {moving:handsMoving}=E.handsAreMoving(results, now, motionThr);
+    const {moving:handsMoving, motion}=E.handsAreMoving(results, now, motionThr);
     E.detectBeats(results, now);
     const bs=E.beatState();
     const med = bs.bpm ? 60000/bs.bpm : 600;
     const beatTimeout = Math.max(1500, 2.2*med);
     const recentBeat = bs.last && (now-bs.last)<beatTimeout;
     const conducting = bs.n>=1 && recentBeat;
-    const targetRate = conducting && bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX) : 1;
+    const motionRate = handsMoving ? E.clamp(1+(motion-motionThr)*MOTION_TEMPO_SCALE, RATE_MIN, RATE_MAX) : 1;
+    const targetRate = conducting && bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX)
+      : handsMoving ? motionRate : 1;
     curRate += (targetRate-curRate)*RATE_EASE;
     const hh=E.handHeight(results); if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);
     if(handsMoving) curVol+=(volTarget-curVol)*VOL_ATTACK;
@@ -370,13 +375,14 @@ function loop(){
     const rate=E.clamp(curRate, RATE_MIN, RATE_MAX);
     if(hasMusic){
       if(handsMoving){
-        if(song.paused){ muteSong(); song.play().then(()=>setSongAudible(curVol)).catch(e=>console.warn("[VC] play:", e.message)); }
-        else setSongAudible(curVol);
-        song.playbackRate=rate;
-      }else{
-        muteSong();
-        if(!song.paused) song.pause();
-        song.playbackRate=1; curRate=1;
+        if(!musicPlaying){
+          muteSong();
+          song.play().then(()=>{ musicPlaying=true; setSongAudible(curVol); }).catch(e=>console.warn("[VC] play:", e.message));
+        }else setSongAudible(curVol);
+        if(Math.abs(rate-song.playbackRate)>RATE_CHG_MIN) song.playbackRate=rate;
+      }else if(musicPlaying || !song.paused){
+        muteSong(); song.pause(); musicPlaying=false;
+        if(song.playbackRate!==1){ song.playbackRate=1; curRate=1; }
       }
     }else{
       setSongAudible(handsMoving?curVol:0);
@@ -388,7 +394,7 @@ function loop(){
 
   E.updateTrails(results, now);
   drawField(now);
-  updateHud(now);
+  if(++hudTick&1 || !isMobileDevice()) updateHud(now);
 }
 function timeLeft(now){ return state==="playing" ? Math.max(0, CONFIG.gameSeconds-(now-playStart)/1000) : CONFIG.gameSeconds; }
 
@@ -434,7 +440,7 @@ function showPraise(){
 
 function endGame(){
   if(hasMusic && !song.paused) song.pause();
-  muteSong(); curRate=1;
+  muteSong(); curRate=1; musicPlaying=false; lastVolSent=-1;
   setCameraPreview(false);
   setGameplayCamera(false);
   document.body.classList.remove("gameplay");
@@ -467,48 +473,60 @@ function drawGrid(W,H){
   fctx.beginPath(); fctx.moveTo(vpx-W*.055,top); fctx.lineTo(W*.09,bot); fctx.moveTo(vpx+W*.055,top); fctx.lineTo(W*.91,bot); fctx.stroke();
   fctx.restore();
 }
-// push current audio level (RMS) into a scrolling history
+// push current audio level (RMS) into a scrolling history — throttled on mobile
+let levelTick=0;
 function pushLevel(){
+  const mob=isMobileDevice();
+  if(mob && ++levelTick%3) return;
   const an=E.getAnalyser();
   let lvl=0;
   if(an){ const n=an.fftSize, b=new Uint8Array(n); an.getByteTimeDomainData(b);
     let s=0; for(let i=0;i<n;i++){ const d=(b[i]-128)/128; s+=d*d; }
     lvl=E.clamp(Math.sqrt(s/n)*3.2,0,1);
-    const N=96; waveFrame.length=N;
+    const N=mob?48:96; waveFrame.length=N;
     for(let i=0;i<N;i++){ const ix=Math.floor(i*(n-1)/(N-1)), d=(b[ix]-128)/128;
       waveFrame[i]=E.clamp(d*1.55,-1,1); }
   }else{
     if(waveFrame.length){ for(let i=0;i<waveFrame.length;i++) waveFrame[i]*=.88; }
   }
-  levelHist.push(lvl); while(levelHist.length>72) levelHist.shift();
+  levelHist.push(lvl); while(levelHist.length>(mob?48:72)) levelHist.shift();
 }
 function drawHighway(W,H){ pushLevel(); drawLiveHighway(W,H); }
 // mirrored waveform highway flowing toward the conductor
 function drawLiveHighway(W,H){
   const L=waveFrame.length||levelHist.length; if(L<2) return;
-  const cx=W/2, top=H*0.34, bot=H*0.94, grad=fctx.createLinearGradient(cx,top,cx,bot);
+  const mob=isMobileDevice(), cx=W/2, top=H*0.34, bot=H*0.94;
+  const grad=fctx.createLinearGradient(cx,top,cx,bot);
   grad.addColorStop(0,"rgba(255,238,130,.05)"); grad.addColorStop(.35,"rgba(255,130,24,.22)"); grad.addColorStop(1,"rgba(255,220,84,.05)");
   fctx.save(); fctx.globalCompositeOperation="lighter"; fctx.fillStyle=grad;
   fctx.beginPath(); fctx.moveTo(cx-W*.015,top); fctx.lineTo(cx+W*.015,top); fctx.lineTo(cx+W*.13,bot); fctx.lineTo(cx-W*.13,bot); fctx.closePath(); fctx.fill();
-  const left=[], right=[], rms=levelHist[levelHist.length-1]||0;
-  for(let i=0;i<L;i++){
+  const left=[], right=[], rms=levelHist[levelHist.length-1]||0, step=mob?2:1;
+  for(let i=0;i<L;i+=step){
     const f=i/(L-1), p=Math.pow(f,1.55), y=top+(bot-top)*p, hw=W*(0.015+0.17*p);
     const d=waveFrame.length?waveFrame[i]:((levelHist[L-1-i]||0)*2-1), prev=waveFrame.length?(waveFrame[Math.max(0,i-1)]||d):d, next=waveFrame.length?(waveFrame[Math.min(L-1,i+1)]||d):d;
     const sample=(d+prev+next)/3, lvl=E.clamp(Math.abs(sample)*1.12+rms*.16,0,1), off=hw*(0.08+0.92*lvl);
     left.push([cx-off,y]); right.push([cx+off,y]);
     const a=(0.16+0.72*lvl)*(0.35+0.65*f), lw=1+5.8*f;
-    fctx.strokeStyle=`rgba(255,82,10,${a*.35})`; fctx.lineWidth=lw*3.8; fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
-    fctx.strokeStyle=`rgba(255,170,24,${a})`; fctx.lineWidth=lw; fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
-    fctx.strokeStyle=`rgba(255,252,158,${Math.min(1,a+.16)})`; fctx.lineWidth=Math.max(1,lw*.28); fctx.beginPath(); fctx.moveTo(cx-off*.72,y); fctx.lineTo(cx+off*.72,y); fctx.stroke();
-    if(lvl>.28 && i%3===0){ fctx.fillStyle=`rgba(255,224,90,${.18+.45*lvl})`; fctx.fillRect(cx-off-1,y-1,2,2); fctx.fillRect(cx+off-1,y-1,2,2); }
+    if(mob){
+      fctx.strokeStyle=`rgba(255,170,24,${a})`; fctx.lineWidth=lw;
+      fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
+    }else{
+      fctx.strokeStyle=`rgba(255,82,10,${a*.35})`; fctx.lineWidth=lw*3.8; fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
+      fctx.strokeStyle=`rgba(255,170,24,${a})`; fctx.lineWidth=lw; fctx.beginPath(); fctx.moveTo(cx-off,y); fctx.lineTo(cx+off,y); fctx.stroke();
+      fctx.strokeStyle=`rgba(255,252,158,${Math.min(1,a+.16)})`; fctx.lineWidth=Math.max(1,lw*.28); fctx.beginPath(); fctx.moveTo(cx-off*.72,y); fctx.lineTo(cx+off*.72,y); fctx.stroke();
+      if(lvl>.28 && i%3===0){ fctx.fillStyle=`rgba(255,224,90,${.18+.45*lvl})`; fctx.fillRect(cx-off-1,y-1,2,2); fctx.fillRect(cx+off-1,y-1,2,2); }
+    }
   }
-  for(const pts of [left,right]){ fctx.strokeStyle="rgba(255,92,10,0.55)"; fctx.lineWidth=8; fctx.beginPath();
-    pts.forEach((p,i)=> i?fctx.lineTo(p[0],p[1]):fctx.moveTo(p[0],p[1])); fctx.stroke();
-    fctx.strokeStyle="rgba(255,218,80,0.92)"; fctx.lineWidth=2.2; fctx.beginPath();
-    pts.forEach((p,i)=> i?fctx.lineTo(p[0],p[1]):fctx.moveTo(p[0],p[1])); fctx.stroke(); }
-  fctx.strokeStyle="rgba(255,84,12,.45)"; fctx.lineWidth=18; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
-  fctx.strokeStyle="rgba(255,212,64,.9)"; fctx.lineWidth=5; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
-  fctx.strokeStyle="rgba(255,255,208,1)"; fctx.lineWidth=1.4; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
+  if(!mob){
+    for(const pts of [left,right]){ fctx.strokeStyle="rgba(255,92,10,0.55)"; fctx.lineWidth=8; fctx.beginPath();
+      pts.forEach((p,i)=> i?fctx.lineTo(p[0],p[1]):fctx.moveTo(p[0],p[1])); fctx.stroke();
+      fctx.strokeStyle="rgba(255,218,80,0.92)"; fctx.lineWidth=2.2; fctx.beginPath();
+      pts.forEach((p,i)=> i?fctx.lineTo(p[0],p[1]):fctx.moveTo(p[0],p[1])); fctx.stroke(); }
+  }
+  fctx.strokeStyle=mob?"rgba(255,212,64,.85)":"rgba(255,84,12,.45)"; fctx.lineWidth=mob?4:18;
+  fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
+  if(!mob){ fctx.strokeStyle="rgba(255,212,64,.9)"; fctx.lineWidth=5; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
+    fctx.strokeStyle="rgba(255,255,208,1)"; fctx.lineWidth=1.4; fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke(); }
   fctx.restore();
 }
 

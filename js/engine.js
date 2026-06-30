@@ -114,8 +114,8 @@ export function handHeight(results){
 }
 // smoothed max wrist speed across hands (normalized units/sec) — prototype Motion mode
 export const MOTION_MIN=0.12, MOTION_MAX=0.9;
-let lastMotionT=0, lastPos=null, motionBuf=[]; const MOTION_WINDOW=700;
-export function resetMotion(){ lastMotionT=0; lastPos=null; motionBuf=[]; }
+let lastMotionT=0, lastPos=null, motionBuf=[], motionPeak=0; const MOTION_WINDOW=700;
+export function resetMotion(){ lastMotionT=0; lastPos=null; motionBuf=[]; motionPeak=0; }
 export function handMotion(results, now){
   const dt=lastMotionT? (now-lastMotionT)/1000 : 0; lastMotionT=now;
   const pos={}; let inst=0;
@@ -128,22 +128,23 @@ export function handMotion(results, now){
   }
   lastPos=pos;
   motionBuf.push({t:now,v:inst}); while(motionBuf.length && now-motionBuf[0].t>MOTION_WINDOW) motionBuf.shift();
+  motionPeak=inst;
+  for(const s of motionBuf) if(s.v>motionPeak) motionPeak=s.v;
   let sum=0; for(const s of motionBuf) sum+=s.v; return motionBuf.length? sum/motionBuf.length : 0;
 }
-// true when tracked hands are actively moving (wrist speed only — not trails)
+// true when tracked hands are actively moving (wrist peak speed)
 export function handsAreMoving(results, now, threshold){
   const hh=handHeight(results);
   if(!hh.present) return { moving:false, motion:0, peak:0 };
   const motion=handMotion(results, now);
-  const peak=motionBuf.length? Math.max(...motionBuf.map(s=>s.v)) : 0;
   const thr=threshold!=null? threshold : MOTION_MIN;
-  return { moving:peak>=thr || motion>=thr*0.85, motion, peak };
+  return { moving:motionPeak>=thr, motion, peak:motionPeak };
 }
 
 /* ===================== Fingertip trails ===================== */
 const TRAIL_MS=2000, TRAIL_VREF=1.2;
-let trails={};
-export function resetTrails(){ trails={}; }
+let trails={}, trailFrame=0;
+export function resetTrails(){ trails={}; trailFrame=0; }
 function catmullResample(pts, perSeg){
   if(pts.length<3) return pts.map(p=>({...p}));
   const out=[];
@@ -178,12 +179,13 @@ export function updateTrails(results, now){
 export function drawTrails(ctx, canvas, now){
   const W=canvas.width, H=canvas.height;
   const isMobile = W < 800 || /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent);
+  if(isMobile && ++trailFrame%2) return;
   ctx.save(); ctx.globalCompositeOperation="lighter"; ctx.lineCap="round"; ctx.lineJoin="round";
   for(const k in trails){
     const raw=trails[k]; if(raw.length<3) continue;
-    const resampleRate = isMobile ? 3 : 5;
+    const resampleRate = isMobile ? 4 : 5;
     const pts=catmullResample(raw,resampleRate), N=pts.length;
-    const passes = isMobile ? [ {wm:3.0,am:0.1},{wm:1.0,am:0.75} ] : [ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
+    const passes = isMobile ? [ {wm:1.2,am:0.65} ] : [ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
     for(const ps of passes){
       for(let i=1;i<N;i++){
         const p=pts[i], q=pts[i-1];
@@ -195,11 +197,13 @@ export function drawTrails(ctx, canvas, now){
         ctx.beginPath(); ctx.moveTo(q.x*W,q.y*H); ctx.lineTo(p.x*W,p.y*H); ctx.stroke();
       }
     }
-    const tip=raw[raw.length-1], velN=clamp(tip.v/TRAIL_VREF,0,1);
-    const r=(W/90)*(0.5+0.9*velN), gx=tip.x*W, gy=tip.y*H;
-    const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
-    grad.addColorStop(0,"rgba(255,224,160,0.9)"); grad.addColorStop(0.4,"rgba(255,140,0,0.45)"); grad.addColorStop(1,"rgba(255,140,0,0)");
-    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
+    if(!isMobile){
+      const tip=raw[raw.length-1], velN=clamp(tip.v/TRAIL_VREF,0,1);
+      const r=(W/90)*(0.5+0.9*velN), gx=tip.x*W, gy=tip.y*H;
+      const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
+      grad.addColorStop(0,"rgba(255,224,160,0.9)"); grad.addColorStop(0.4,"rgba(255,140,0,0.45)"); grad.addColorStop(1,"rgba(255,140,0,0)");
+      ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -254,11 +258,9 @@ export function parseMidi(buf){
 
 /* ===================== Synth + audio graph ===================== */
 let audioCtx=null, scoreGain=null, analyser=null, noiseBuf=null, mediaSrc=null, sessionNode=null;
-let directMedia=false;
 const isMobileDevice = ()=> /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 let MAX_VOICES=16, activeVoices=[];
 export function setMaxVoices(n){ MAX_VOICES=n; }
-export function isDirectMedia(){ return directMedia; }
 export function ensureAudio(){
   if(audioCtx){
     if(audioCtx.state==="suspended") audioCtx.resume().catch(()=>{});
@@ -266,7 +268,7 @@ export function ensureAudio(){
   }
   audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   scoreGain=audioCtx.createGain(); scoreGain.gain.value=0.8;
-  analyser=audioCtx.createAnalyser(); analyser.fftSize=1024;
+  analyser=audioCtx.createAnalyser(); analyser.fftSize=isMobileDevice()?512:1024;
   scoreGain.connect(analyser); analyser.connect(audioCtx.destination);
   noiseBuf=audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
   const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
@@ -288,10 +290,9 @@ export function unlockSession(){
 export const getAudioCtx=()=>audioCtx;
 export const getAnalyser=()=>analyser;
 export async function resume(){ if(audioCtx && audioCtx.state==="suspended"){ try{ await audioCtx.resume(); }catch(e){} } }
-// route an <audio>/<video> element through scoreGain (desktop). Mobile uses the element directly (more reliable on iOS).
+// Route <audio> through scoreGain on all platforms (gain = volume; analyser = waveform).
 export function connectMedia(el){
   ensureAudio();
-  if(isMobileDevice()){ directMedia=true; return null; }
   if(mediaSrc) return mediaSrc;
   mediaSrc=audioCtx.createMediaElementSource(el);
   mediaSrc.connect(scoreGain);
@@ -299,7 +300,9 @@ export function connectMedia(el){
 }
 export function setMasterVolume(v){
   if(!scoreGain || !audioCtx) return;
-  scoreGain.gain.setTargetAtTime(clamp(v,0,1), audioCtx.currentTime, 0.05);
+  const t=audioCtx.currentTime, vol=clamp(v,0,1);
+  if(vol<=0.001){ scoreGain.gain.cancelScheduledValues(t); scoreGain.gain.setValueAtTime(0,t); }
+  else scoreGain.gain.setTargetAtTime(vol,t,0.04);
 }
 function patch(prog){
   if(prog<8)  return {type:"triangle",a:0.005,r:0.25,g:0.9};
