@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=69";
+import * as E from "./engine.js?v=70";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -52,7 +52,7 @@ const RATE_EASE=0.15, VOL_ATTACK=0.4, VOL_RELEASE=0.35;
 const RATE_CHG_MIN=0.012, VOL_CHG_MIN=0.02;
 const MATCH_WIN=0.20, JUDGE_WIN=0.06;
 const BEAT_AMP=0.04, BEAT_BUF=3;
-const HAND_MOTION_MIN=0.045, MOTION_TEMPO_SCALE=0.55, GYRO_ACTIVE_MIN=0.9;
+const HAND_MOTION_MIN=0.045, MOTION_TEMPO_SCALE=0.55;
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
   "Inspired!","Exquisite!","Sublime!","Virtuoso!","Masterful!","Flawless!","Transcendent!","Legendary!"];
 const PRAISE_HOLD=3.5, PRAISE_COOLDOWN=7000;   // need 3.5s on-tempo, ≥7s between pop-ups
@@ -111,7 +111,6 @@ function resize(){
 }
 function trackingVideo(){ return ($("stage").classList.contains("gameplayCamera") && gameCamera.srcObject)? gameCamera : video; }
 function detectInterval(){ return isMobileDevice()?E.DETECT_INTERVAL_MS:0; }
-function gyroGameplay(){ return E.isIOSDevice() && E.isMotionGranted(); }
 function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.display="none"; }; back.src=CONFIG.assets.backdrop; }
 
 /* ===================== Menus (title / conductor / stage select) ===================== */
@@ -211,24 +210,14 @@ function setGameplayCamera(on){ $("stage").classList.toggle("gameplayCamera", !!
     gameCamera.pause();
     if(video.srcObject && state==="instructions") video.play().catch(()=>{});
   } }
-function goTitle(){ E.stopMotionConducting(); setCameraPreview(false); setGameplayCamera(false); document.body.classList.remove("gyroPlay"); state="title"; showScreen("titleScreen"); }
-function goStageSelect(){ E.stopMotionConducting(); setCameraPreview(false); setGameplayCamera(false); document.body.classList.remove("gyroPlay"); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
-function goConductorSelect(){ E.stopMotionConducting(); setCameraPreview(false); setGameplayCamera(false); document.body.classList.remove("gyroPlay"); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
-function goInstructions(){ state="instructions"; refreshInstructions(); E.resetTrails(); showScreen("instructions");
+function goTitle(){ setCameraPreview(false); setGameplayCamera(false); state="title"; showScreen("titleScreen"); }
+function goStageSelect(){ setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
+function goConductorSelect(){ setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
+function goInstructions(){ state="instructions"; refreshInstructions(); showScreen("instructions"); setCameraPreview(true);
   muteSong(); if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
-  if(gyroGameplay() || (E.isIOSDevice() && E.motionAvailable())) return;
-  setCameraPreview(true);
-  ensureCamera().then(ensureTracking).catch(e=>{ $("instCamera").textContent="CAMERA/TRAIL ERROR: "+e.message; }); }
+  ensureCamera().then(ensureTracking).catch(e=>{ $("instCamera").textContent="CAMERA ERROR: "+e.message; }); }
 function refreshInstructions(){
-  const prev=document.querySelector(".instPreview");
-  if(E.isIOSDevice() && E.motionAvailable()){
-    $("instCamera").textContent="HOLD YOUR PHONE LIKE A BATON — flick your wrist on each beat. Raise the phone higher for louder dynamics.";
-    if(prev) prev.style.display="none";
-  }else{
-    $("instCamera").textContent="CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW";
-    if(prev) prev.style.display="";
-    setCameraPreview(true);
-  }
+  $("instCamera").textContent="CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW";
 }
 async function ensureCamera(){
   if(cameraReady) return;
@@ -286,19 +275,13 @@ async function beginGame(){
   if(state!=="instructions" && state!=="results") return;
   unlockGameplayAudio();
   setCameraPreview(false);
-  const gyro=E.isIOSDevice() && E.motionAvailable();
-  state="loading"; showScreen("loadScreen"); setStatus(gyro?"Preparing motion sensors…":"Loading model…");
+  state="loading"; showScreen("loadScreen"); setStatus("Loading model…");
   let musicLoad;
   try{
     const audioReady=E.resume(); musicLoad=pendingMusicLoad;
-    await audioReady;
-    if(gyro){
-      if(!E.isMotionGranted()) throw new Error("Motion access denied — allow Motion & Orientation in Safari settings, then retry.");
-      E.resetMotionConducting(); E.startMotionConducting();
-    }else await ensureCamera(), await ensureTracking();
+    await audioReady; await ensureCamera(); await ensureTracking();
   }
-  catch(e){ E.stopMotionConducting(); song.pause(); pendingMusicLoad=null; state="instructions"; showScreen("instructions"); refreshInstructions();
-    if(!gyro) setCameraPreview(cameraReady); $("instCamera").textContent=(gyro?"MOTION ERROR: ":"CAMERA/MODEL ERROR: ")+e.message; return; }
+  catch(e){ song.pause(); pendingMusicLoad=null; state="instructions"; showScreen("instructions"); setCameraPreview(cameraReady); $("instCamera").textContent="CAMERA/MODEL ERROR: "+e.message; return; }
   // prefer a dropped MP3 (Recording mode); else fall back to the synth score
   hasMusic=await musicLoad;
   pendingMusicLoad=null;
@@ -310,12 +293,10 @@ async function beginGame(){
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
-  E.resetBeats(); E.resetTrails(); E.resetMotion(); E.resetDetectThrottle();
-  if(gyro) E.resetMotionConducting();
+  E.resetBeats(); E.resetMotion(); E.resetDetectThrottle();
   musicPlaying=false; lastVolSent=-1; curRate=1;
   setStatus(""); showScreen(null);
-  if(!gyro) setGameplayCamera(true);
-  else{ setGameplayCamera(false); document.body.classList.add("gyroPlay"); }
+  setGameplayCamera(true);
   state="countdown"; countdownEnd=performance.now()+3000;
 }
 async function loadPiece(){
@@ -348,7 +329,6 @@ function unlockGameplayAudio(){
   E.ensureAudio(); E.unlockSession(); E.resume();
   try{ E.connectMedia(song); }catch(e){ console.warn("[VC] connectMedia failed:", e.message); }
   muteSong();
-  if(E.isIOSDevice() && E.motionAvailable()) E.requestMotionPermission();
   if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
   // iOS: silent unlock during the user gesture (muted play → pause)
   if(song.readyState>=2 && song.paused){
@@ -357,13 +337,8 @@ function unlockGameplayAudio(){
     if(p&&p.then) p.then(()=>{ song.pause(); song.currentTime=0; song.muted=wasMuted; muteSong(); }).catch(()=>{ song.muted=wasMuted; });
   }
 }
-function drawInstructionPreview(now){
-  if(gyroGameplay() || (E.isIOSDevice() && E.motionAvailable())) return;
+function drawInstructionPreview(){
   pctx.clearRect(0,0,preview.width,preview.height);
-  if(!cameraReady || !trackingReady) return;
-  const results=E.detect(video, now, detectInterval());
-  E.updateTrails(results, now);
-  if(!isMobileDevice() || ++renderTick%2===0) E.drawTrails(pctx, preview, now);
 }
 
 /* ===================== main loop ===================== */
@@ -371,12 +346,11 @@ function loop(){
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
-  const mob=isMobileDevice(), gyro=gyroGameplay();
+  const mob=isMobileDevice();
   if(MENU_STATES.has(state)){ muteSong(); if(!mob || ++renderTick%2===0) fctx.clearRect(0,0,field.width,field.height);
-    if(state==="instructions") drawInstructionPreview(now);
-    document.body.classList.remove("gameplay","gyroPlay"); return; }
-  let results=null;
-  if(!gyro){ const trackVid=trackingVideo(); results=E.detect(trackVid, now, detectInterval()); }
+    if(state==="instructions") drawInstructionPreview();
+    document.body.classList.remove("gameplay"); return; }
+  const results=E.detect(trackingVideo(), now, detectInterval());
 
   if(state==="loading" || state==="countdown"){
     if(hasMusic && !song.paused){ song.pause(); musicPlaying=false; }
@@ -389,17 +363,11 @@ function loop(){
   }
 
   if(state==="playing"){
-    let handsMoving, motion, bs, hh;
-    if(gyro){
-      ({moving:handsMoving, motion}=E.motionIsActive(now, GYRO_ACTIVE_MIN));
-      bs=E.motionBeatState(); hh=E.motionHandHeight();
-    }else{
-      const motionThr=mob?HAND_MOTION_MIN:E.MOTION_MIN;
-      ({moving:handsMoving, motion}=E.handsAreMoving(results, now, motionThr));
-      E.detectBeats(results, now);
-      bs=E.beatState(); hh=E.handHeight(results);
-    }
-    const motionThr=gyro?GYRO_ACTIVE_MIN:(mob?HAND_MOTION_MIN:E.MOTION_MIN);
+    const motionThr=mob?HAND_MOTION_MIN:E.MOTION_MIN;
+    const {moving:handsMoving, motion}=E.handsAreMoving(results, now, motionThr);
+    E.detectBeats(results, now);
+    const bs=E.beatState();
+    const hh=E.handHeight(results);
     const med = bs.bpm ? 60000/bs.bpm : 600;
     const beatTimeout = Math.max(1500, 2.2*med);
     const recentBeat = bs.last && (now-bs.last)<beatTimeout;
@@ -431,8 +399,7 @@ function loop(){
     if(timeLeft(now)<=0) endGame();
   }
 
-  if(!gyro && results) E.updateTrails(results, now);
-  if(!mob || state!=="playing" || ++renderTick%2===0) drawField(now, gyro);
+  if(!mob || state!=="playing" || ++renderTick%2===0) drawField(now);
   if(++hudTick&1 || !mob) updateHud(now);
 }
 function timeLeft(now){ return state==="playing" ? Math.max(0, CONFIG.gameSeconds-(now-playStart)/1000) : CONFIG.gameSeconds; }
@@ -479,9 +446,7 @@ function showPraise(){
 
 function endGame(){
   if(hasMusic && !song.paused) song.pause();
-  E.stopMotionConducting();
   muteSong(); curRate=1; musicPlaying=false; lastVolSent=-1;
-  document.body.classList.remove("gyroPlay");
   setCameraPreview(false);
   setGameplayCamera(false);
   document.body.classList.remove("gameplay");
@@ -497,26 +462,11 @@ function endGame(){
 }
 
 /* ===================== field rendering ===================== */
-function drawField(now, gyro){
-  const W=field.width,H=field.height;
+function drawField(now){
+  const W=field.width,H=field.height, lite=isMobileDevice();
   fctx.clearRect(0,0,W,H);
-  if(gyro){ drawGyroField(W,H,now); return; }
-  const lite=isMobileDevice();
-  if(lite){ drawGridLite(W,H); }
+  if(lite) drawGridLite(W,H);
   else { drawGrid(W,H); drawHighway(W,H); }
-  E.drawTrails(fctx, field, now);
-}
-function drawGyroField(W,H,now){
-  drawGridLite(W,H);
-  const flash=E.getMotionBeatFlash(), cx=W/2, top=H*0.34, bot=H*0.94;
-  if(flash && now-flash<180){
-    const a=1-(now-flash)/180;
-    fctx.strokeStyle=`rgba(255,230,120,${a*.95})`; fctx.lineWidth=3+6*a;
-    fctx.beginPath(); fctx.moveTo(cx,top); fctx.lineTo(cx,bot); fctx.stroke();
-  }
-  const lvl=E.clamp((curVol-0.2)/0.8,0,1);
-  const y=bot-(bot-top)*lvl*0.85;
-  fctx.fillStyle="rgba(255,200,60,.75)"; fctx.beginPath(); fctx.arc(cx,y,6+lvl*8,0,Math.PI*2); fctx.fill();
 }
 function drawGridLite(W,H){
   const vpx=W/2, top=H*0.34, bot=H*0.94;
@@ -605,7 +555,7 @@ function updateHud(now){
   $("koTimer").textContent=String(Math.ceil(timeLeft(now))).padStart(2,"0");
   $("streakVal").textContent=String(Math.min(999,combo)).padStart(3,"0");
   $("tempoVal").textContent="♩ = "+CONFIG.bpm;
-  const ub=Math.round(gyroGameplay()?E.getUserBPMFromMotion():E.getUserBPM());
+  const ub=Math.round(E.getUserBPM());
   let bv="-- BPM";
   if(state==="playing") bv="YOU "+(ub||"--")+" / TGT "+CONFIG.bpm;
   $("bpmVal").textContent=bv;

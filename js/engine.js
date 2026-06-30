@@ -33,12 +33,11 @@ export async function initTracking(){
   const vision=await FilesetResolver.forVisionTasks(WASM_URL);
   const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error("init timed out")),ms))]);
   const delegates=isIOS()?["CPU"]:["GPU","CPU"];
-  const numHands=isIOS()?1:2;
   for(const delegate of delegates){
     try{
       const create=HandLandmarker.createFromOptions(vision,{
         baseOptions:{ modelAssetPath:MODEL_URL, delegate },
-        runningMode:"VIDEO", numHands });
+        runningMode:"VIDEO", numHands:2 });
       handLandmarker=await (delegate==="GPU"?withTimeout(create,12000):create);
       HAND_CONNECTIONS=HandLandmarker.HAND_CONNECTIONS;
       return delegate;
@@ -154,162 +153,10 @@ export function handsAreMoving(results, now, threshold){
   return { moving:motionPeak>=thr, motion, peak:motionPeak };
 }
 
-/* ===================== Gyro conducting (iOS — no camera) ===================== */
-const MOT_BEAT_MIN=0.75, MOT_BEAT_DEBOUNCE=220, MOT_ACTIVE_MIN=0.9, MOT_INTERVAL_BUF=5;
-let motGranted=false, motListening=false, motLastT=0, motPeak=0, motBuf=[];
-let motSig=0, motSigPrev=0, motRising=false, motMax=0, motTrough=0;
-let motLastBeatT=0, motIntervals=[], motUserBPM=0, motBeatFlash=0, motVolSmooth=0.55;
-const motMedian=a=>{ const s=[...a].sort((x,y)=>x-y); const m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
-export function motionAvailable(){ return typeof DeviceMotionEvent!=="undefined"; }
-export const isMotionGranted=()=>motGranted;
-export async function requestMotionPermission(){
-  if(!motionAvailable()) return false;
-  if(typeof DeviceMotionEvent.requestPermission==="function"){
-    try{ const s=await DeviceMotionEvent.requestPermission(); motGranted=s==="granted"; return motGranted; }
-    catch(e){ motGranted=false; return false; }
-  }
-  motGranted=true; return true;
-}
-function registerMotBeat(now){
-  const gap=motLastBeatT?now-motLastBeatT:Infinity;
-  if(gap<2000){ motIntervals.push(gap); while(motIntervals.length>MOT_INTERVAL_BUF) motIntervals.shift();
-    motUserBPM=60000/motMedian(motIntervals); }
-  else motIntervals=[];
-  motLastBeatT=now; motBeatFlash=now;
-}
-function onDeviceMotion(e){
-  motLastT=performance.now();
-  const rr=e.rotationRate, ag=e.accelerationIncludingGravity;
-  let signal=0;
-  if(rr) signal=Math.abs(rr.beta||0)*0.045+Math.abs(rr.gamma||0)*0.028+Math.abs(rr.alpha||0)*0.012;
-  if(ag){
-    const ay=ag.y||0, az=ag.z||0;
-    signal=Math.max(signal, Math.abs(ay)*0.38+Math.abs(az)*0.16);
-    motVolSmooth+=(clamp((-ay+9.8)/19.6,0,1)-motVolSmooth)*0.14;
-  }
-  motSig=signal;
-  motBuf.push({t:motLastT,v:signal}); while(motBuf.length && motLastT-motBuf[0].t>700) motBuf.shift();
-  motPeak=signal; for(const s of motBuf) if(s.v>motPeak) motPeak=s.v;
-  const now=motLastT, slope=signal-motSigPrev;
-  if(slope>0){ motRising=true; motMax=Math.max(motMax,signal); }
-  if(motSigPrev>0 && slope<=0 && motRising){
-    if((motMax-motTrough)>MOT_BEAT_MIN && (now-motLastBeatT)>MOT_BEAT_DEBOUNCE) registerMotBeat(now);
-    motTrough=motMax; motRising=false;
-  }
-  if(motSigPrev<0 && slope>=0){ motTrough=signal; motMax=signal; }
-  motSigPrev=signal;
-}
-export function startMotionConducting(){
-  if(!motGranted||motListening) return;
-  window.addEventListener("devicemotion",onDeviceMotion,{passive:true});
-  motListening=true;
-}
-export function stopMotionConducting(){
-  if(!motListening) return;
-  window.removeEventListener("devicemotion",onDeviceMotion);
-  motListening=false;
-}
-export function resetMotionConducting(){
-  motBuf=[]; motPeak=0; motSig=0; motSigPrev=0; motRising=false; motMax=0; motTrough=0;
-  motLastBeatT=0; motIntervals=[]; motUserBPM=0; motBeatFlash=0; motVolSmooth=0.55;
-}
-export function motionIsActive(now, threshold){
-  const thr=threshold!=null?threshold:MOT_ACTIVE_MIN;
-  const stale=now-motLastT>320;
-  let avg=0; for(const s of motBuf) avg+=s.v; avg=motBuf.length?avg/motBuf.length:0;
-  return { moving:!stale&&motPeak>=thr, motion:avg, peak:motPeak };
-}
-export function motionBeatState(){ return { bpm:motUserBPM, last:motLastBeatT, n:motIntervals.length }; }
-export function motionHandHeight(){ return { height:motVolSmooth, present:motListening&&performance.now()-motLastT<450 }; }
-export const getMotionBeatFlash=()=>motBeatFlash;
-export const getUserBPMFromMotion=()=>motUserBPM;
-
-/* ===================== Fingertip trails ===================== */
-const TRAIL_MS=2000, TRAIL_VREF=1.2, TRAIL_LITE_MS=900;
-let trails={}, trailFrame=0;
-export function resetTrails(){ trails={}; trailFrame=0; }
-function catmullResample(pts, perSeg){
-  if(pts.length<3) return pts.map(p=>({...p}));
-  const out=[];
-  for(let i=0;i<pts.length-1;i++){
-    const p0=pts[i-1]||pts[i], p1=pts[i], p2=pts[i+1], p3=pts[i+2]||pts[i+1];
-    for(let j=0;j<perSeg;j++){
-      const t=j/perSeg, t2=t*t, t3=t2*t;
-      out.push({
-        x:0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
-        y:0.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3),
-        t:p1.t+(p2.t-p1.t)*t, v:p1.v+(p2.v-p1.v)*t });
-    }
-  }
-  out.push({...pts[pts.length-1]}); return out;
-}
-const lerpColor=(a,b,t)=>[a[0]+(b[0]-a[0])*t|0,a[1]+(b[1]-a[1])*t|0,a[2]+(b[2]-a[2])*t|0];
-export function updateTrails(results, now){
-  const lite=isIOS() || (typeof window!=="undefined" && window.innerWidth<800);
-  const maxMs=lite?TRAIL_LITE_MS:TRAIL_MS;
-  if(results?.landmarks){
-    results.landmarks.forEach((lm,i)=>{
-      const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
-      const tip=lm[INDEX_TIP];
-      let tr=trails[label]; if(!tr){ tr=[]; trails[label]=tr; }
-      const last=tr[tr.length-1];
-      const sx=last? last.x*0.35+tip.x*0.65 : tip.x;
-      const sy=last? last.y*0.35+tip.y*0.65 : tip.y;
-      let v=0; if(last){ const dt=(now-last.t)/1000; if(dt>0) v=Math.hypot(sx-last.x,sy-last.y)/dt; }
-      if(!lite || !last || now-last.t>32) tr.push({ x:sx, y:sy, t:now, v });
-    });
-  }
-  for(const k in trails){ const tr=trails[k]; while(tr.length && now-tr[0].t>maxMs) tr.shift(); if(tr.length===0) delete trails[k]; }
-}
-function drawTrailsLite(ctx, W, H, now){
-  ctx.save(); ctx.lineCap="round"; ctx.lineJoin="round";
-  for(const k in trails){
-    const raw=trails[k]; if(raw.length<2) continue;
-    ctx.strokeStyle="rgba(255,150,40,0.55)"; ctx.lineWidth=Math.max(2,W/180);
-    ctx.beginPath();
-    const step=Math.max(1, Math.floor(raw.length/24));
-    let started=false;
-    for(let i=0;i<raw.length;i+=step){
-      const p=raw[i], age=clamp((now-p.t)/TRAIL_LITE_MS,0,1);
-      if(age>=1) continue;
-      const x=p.x*W, y=p.y*H;
-      if(!started){ ctx.moveTo(x,y); started=true; } else ctx.lineTo(x,y);
-    }
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-export function drawTrails(ctx, canvas, now){
-  const W=canvas.width, H=canvas.height;
-  const lite=isIOS() || W<800;
-  if(lite){
-    if(++trailFrame%3) return;
-    drawTrailsLite(ctx,W,H,now); return;
-  }
-  ctx.save(); ctx.globalCompositeOperation="lighter"; ctx.lineCap="round"; ctx.lineJoin="round";
-  for(const k in trails){
-    const raw=trails[k]; if(raw.length<3) continue;
-    const pts=catmullResample(raw,5), N=pts.length;
-    const passes=[ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
-    for(const ps of passes){
-      for(let i=1;i<N;i++){
-        const p=pts[i], q=pts[i-1];
-        const ageFrac=clamp((now-p.t)/TRAIL_MS,0,1), fade=1-ageFrac; if(fade<=0.01) continue;
-        const velN=clamp(p.v/TRAIL_VREF,0,1), f=i/(N-1), endTaper=Math.sin(Math.PI*f);
-        const w=(W/300)*(0.5+1.6*velN)*fade*(0.35+0.65*endTaper)*ps.wm; if(w<0.15) continue;
-        const c=lerpColor([255,140,0],[255,208,128],velN);
-        ctx.strokeStyle=`rgba(${c[0]},${c[1]},${c[2]},${ps.am*fade})`; ctx.lineWidth=w;
-        ctx.beginPath(); ctx.moveTo(q.x*W,q.y*H); ctx.lineTo(p.x*W,p.y*H); ctx.stroke();
-      }
-    }
-    const tip=raw[raw.length-1], velN=clamp(tip.v/TRAIL_VREF,0,1);
-    const r=(W/90)*(0.5+0.9*velN), gx=tip.x*W, gy=tip.y*H;
-    const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
-    grad.addColorStop(0,"rgba(255,224,160,0.9)"); grad.addColorStop(0.4,"rgba(255,140,0,0.45)"); grad.addColorStop(1,"rgba(255,140,0,0)");
-    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
-  }
-  ctx.restore();
-}
+/* ===================== Trails (disabled in game — stubs for API compat) ===================== */
+export function resetTrails(){}
+export function updateTrails(){}
+export function drawTrails(){}
 
 /* ===================== MIDI parsing ===================== */
 function closeNote(onmap,ch,note,tick,notes,ppq){
