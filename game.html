@@ -260,6 +260,9 @@
       font-size:clamp(14px,3.6vw,16px); padding:clamp(12px,3vw,14px) clamp(16px,4.2vw,22px);
       min-height:44px; border:none; border-radius:2px; background:rgba(0,0,0,.8); box-shadow:none;
       text-shadow:none; font-weight:500; }
+    /* Intro + camera preview: fit width, letterbox (no crop) */
+    #introVideo{ object-fit:contain; object-position:center; }
+    #video{ object-fit:contain; }
   }
   
   /* Very small screens */
@@ -600,6 +603,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=73"></script>
+<script type="module" src="js/game.js?v=74"></script>
 </body>
 </html>
