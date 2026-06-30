@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=59";
+import * as E from "./engine.js?v=60";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -69,7 +69,7 @@ const pins=$("pins"), condGrid=$("condGrid");
 let hasMusic=false, levelHist=[], waveFrame=[];
 
 /* ---- state ---- */
-let state="intro";                // mobilewarning | intro | title | stageselect | conductorselect | instructions | loading | countdown | playing | results
+let state="intro";                // intro | title | stageselect | conductorselect | instructions | loading | countdown | playing | results
 let introDone=false;
 let cameraReady=false, cameraStarting=null, trackingReady=false, trackingStarting=null;
 let piece=BUILTIN, loopBeats=16;
@@ -80,11 +80,10 @@ let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
 
 /* ===================== boot ===================== */
-const MENU_STATES=new Set(["mobilewarning","intro","title","stageselect","conductorselect","instructions"]);
-const SCREENS=["mobileWarning","introScreen","titleScreen","stageSelect","conductorSelect","instructions","loadScreen","results"];
+const MENU_STATES=new Set(["intro","title","stageselect","conductorselect","instructions"]);
+const SCREENS=["introScreen","titleScreen","stageSelect","conductorSelect","instructions","loadScreen","results"];
 E.setBeatParams(BEAT_AMP, BEAT_BUF);   // Beat mode tuning
 buildMenus();
-$("mobileContinueBtn").onclick=startIntro;
 $("playIntroBtn").onclick=playIntro;
 $("skipIntroBtn").onclick=skipIntro;
 $("toStageBtn").onclick=goConductorSelect;
@@ -100,7 +99,7 @@ $("condBackBtn").onclick=goTitle;
 $("condContinueBtn").onclick=goStageSelect;
 window.addEventListener("keydown", onKey);
 resize(); window.addEventListener("resize", resize);
-loadBackdrop(); if(isMobileDevice()) showMobileWarning(); else startIntro();
+loadBackdrop(); startIntro();
 requestAnimationFrame(loop);
 
 function resize(){ field.width=1280; field.height=800; preview.width=640; preview.height=480; }
@@ -109,18 +108,6 @@ function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.di
 /* ===================== Menus (title / conductor / stage select) ===================== */
 function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
 function isMobileDevice(){ return navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
-function showMobileWarning(){ 
-  state="mobilewarning"; showScreen("mobileWarning"); 
-  startMobilePreview();
-}
-async function startMobilePreview(){
-  const pvid=$("mobilePreviewVideo"), overlay=$("mobilePreviewOverlay");
-  if(!pvid) return;
-  try{
-    await E.startCamera(pvid);
-    if(overlay) overlay.style.display="none";
-  }catch(e){ if(overlay) overlay.textContent="Camera unavailable"; }
-}
 function startIntro(){
   state="intro";
   showScreen("introScreen");
@@ -236,7 +223,6 @@ function applySelection(){
 function onKey(e){
   if(!MENU_STATES.has(state)) return;
   if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
-  if(state==="mobilewarning"){ if(e.key==="Enter"||e.key===" ") startIntro(); return; }
   if(state==="intro"){ if(e.key==="Escape") skipIntro(); else if(e.key==="Enter"||e.key===" ") playIntro(); return; }
   if(state==="title"){ if(e.key==="Enter"||e.key===" ") goConductorSelect(); return; }
   if(state==="stageselect"){

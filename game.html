@@ -159,26 +159,6 @@
   #playIntroBtn{ background:transparent; border:0; padding:.5vw 1vw; font-size:1vw; animation:titleBlink 1.05s steps(2,end) infinite; }
   #playIntroBtn:hover{ background:transparent; }
   #skipIntroBtn{ position:absolute; right:2.4%; bottom:0; }
-  #mobileWarning{ background:radial-gradient(circle at 50% 35%,#17245c 0,#070b22 46%,#02040d 100%); text-align:center; }
-  .mobileWarnBox{ width:64%; padding:3vw 4vw; background:rgba(5,9,28,.94); border:3px solid #7189ed;
-    box-shadow:0 0 0 3px #05070f, .8vw .8vw 0 rgba(0,0,0,.65); }
-  .mobileWarnIcon{ font-size:4vw; color:var(--gold); text-shadow:3px 3px #803000; }
-  #mobileWarning h1{ margin:.8vw 0 1.1vw; font-size:2.15vw; color:var(--gold); text-shadow:3px 3px #803000; }
-  #mobileWarning p{ margin:0 auto 1.6vw; max-width:38em; font-size:.82vw; line-height:1.65; color:#eef3ff; }
-  #mobileWarning button{ font-size:.9vw; padding:.85vw 1.4vw; }
-  #mobilePreview{ width:100%; max-width:28vw; aspect-ratio:4/3; margin:1vw auto; background:#000; border:2px solid #5f73c8; border-radius:6px; overflow:hidden; position:relative; }
-  #mobilePreviewVideo{ width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
-  #mobilePreviewOverlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.9vw; color:#9fb0ff; pointer-events:none; }
-  @media (max-width:700px), (pointer:coarse){
-    #mobileWarning{ position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; padding:1rem; }
-    .mobileWarnBox{ width:min(88vw,36rem); padding:2rem 1.25rem; }
-    .mobileWarnIcon{ font-size:2.6rem; }
-    #mobileWarning h1{ margin:.8rem 0 1rem; font-size:1.25rem; line-height:1.45; }
-    #mobileWarning p{ margin-bottom:1.5rem; font-size:.75rem; line-height:1.75; }
-    #mobileWarning button{ font-size:.68rem; line-height:1.5; padding:.8rem 1rem; }
-    #mobilePreview{ max-width:none; width:90%; margin:1rem auto; }
-    #mobilePreviewOverlay{ font-size:.7rem; }
-  }
   .menuTitle{ position:absolute; top:1.3%; left:0; width:100%; text-align:center; z-index:5;
     font-size:2.45vw; color:#ffc66a; text-shadow:2px 2px #542600,0 0 10px #ff9a24; letter-spacing:.18vw; }
   
@@ -483,20 +463,6 @@
 
     <div id="praise"></div>
     <div id="countLayer" class="hud"></div>
-    <!-- mobile welcome -->
-    <div id="mobileWarning" class="overlay" style="display:none">
-      <div class="mobileWarnBox">
-        <div class="mobileWarnIcon" aria-hidden="true">🎼</div>
-        <h1>WELCOME CONDUCTOR</h1>
-        <p>Position your camera so both hands are visible. Hold your device steady for the best conducting experience.</p>
-        <div id="mobilePreview">
-          <video id="mobilePreviewVideo" playsinline muted></video>
-          <div id="mobilePreviewOverlay">Starting camera...</div>
-        </div>
-        <button id="mobileContinueBtn">START CONDUCTING</button>
-      </div>
-    </div>
-
     <!-- intro video -->
     <div id="introScreen" class="overlay">
       <video id="introVideo" playsinline preload="auto"></video>
@@ -593,6 +559,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=59"></script>
+<script type="module" src="js/game.js?v=60"></script>
 </body>
 </html>
