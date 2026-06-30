@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=63";
+import * as E from "./engine.js?v=64";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -51,7 +51,7 @@ const RATE_MIN=0.84, RATE_MAX=1.22; // Beat mode: playbackRate = yourBPM / refBP
 const RATE_EASE=0.05, VOL_EASE=0.12, STOP_RATE=0.6;
 const MATCH_WIN=0.20;               // on-tempo window around 1×
 const JUDGE_WIN=0.06;               // tighter HUD feedback; scoring remains forgiving
-const BEAT_AMP=0.04, BEAT_BUF=3, HAND_MOTION_MIN=0.05;    // beat tempo; hand speed gate for audio
+const BEAT_AMP=0.04, BEAT_BUF=3, HAND_MOTION_MIN=0.025;    // beat tempo; hand speed gate for audio
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
   "Inspired!","Exquisite!","Sublime!","Virtuoso!","Masterful!","Flawless!","Transcendent!","Legendary!"];
 const PRAISE_HOLD=3.5, PRAISE_COOLDOWN=7000;   // need 3.5s on-tempo, ≥7s between pop-ups
@@ -200,6 +200,7 @@ function goTitle(){ setCameraPreview(false); setGameplayCamera(false); state="ti
 function goStageSelect(){ setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
 function goConductorSelect(){ setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
 function goInstructions(){ state="instructions"; refreshInstructions(); E.resetTrails(); showScreen("instructions"); setCameraPreview(true);
+  if(!pendingMusicLoad) pendingMusicLoad=primeMusic();
   ensureCamera().then(ensureTracking).catch(e=>{ $("instCamera").textContent="CAMERA/TRAIL ERROR: "+e.message; }); }
 function refreshInstructions(){
   $("instCamera").textContent="CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW";
@@ -270,9 +271,13 @@ async function beginGame(){
   // prefer a dropped MP3 (Recording mode); else fall back to the synth score
   hasMusic=await musicLoad;
   pendingMusicLoad=null;
-  console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc);
-  if(hasMusic){ song.currentTime=0; E.setMasterVolume(0); }
-  else song.pause();
+  console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc, "direct", E.isDirectMedia());
+  if(hasMusic){
+    song.currentTime=0;
+    await E.resume();
+    setSongAudible(0);
+    try{ await song.play(); }catch(e){ console.warn("[VC] arm music failed:", e.message); }
+  }else song.pause();
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
@@ -289,24 +294,32 @@ async function loadPiece(){
 }
 function tryLoadMusic(){
   return new Promise(res=>{
+    let done=false;
+    const finish=ok=>{ if(done) return; done=true; res(!!ok); };
     song.src=CONFIG.assets.music;
-    song.onloadeddata=()=>res(true);
-    song.onerror=()=>res(false);
+    song.onloadeddata=()=>finish(true);
+    song.onerror=()=>finish(false);
     song.load();
-    setTimeout(()=>res(song.readyState>=2), 3500);
+    setTimeout(()=>finish(song.readyState>=2), 3500);
   });
 }
 let pendingMusicLoad=null;
 function unlockGameplayAudio(){
-  E.ensureAudio(); E.resume();
+  E.ensureAudio(); E.unlockSession(); E.resume();
   if(!pendingMusicLoad) pendingMusicLoad=primeMusic();
 }
+function setSongAudible(v){
+  const vol=E.clamp(v,0,1);
+  if(hasMusic && E.isDirectMedia()) song.volume=vol;
+  else E.setMasterVolume(vol);
+}
 function primeMusic(){
-  const loaded=tryLoadMusic();
-  song.loop=true; song.volume=1; song.preservesPitch=true; song.webkitPreservesPitch=true;
+  song.loop=true; song.preservesPitch=true; song.webkitPreservesPitch=true;
   try{ E.connectMedia(song); }catch(e){ console.warn("[VC] connectMedia failed:", e.message); }
-  E.setMasterVolume(0);
-  const p=song.play(); if(p && p.catch) p.catch(e=>console.warn("[VC] mobile audio unlock failed:", e.message));
+  song.volume=E.isDirectMedia()?0:1;
+  setSongAudible(0);
+  const loaded=tryLoadMusic();
+  loaded.then(ok=>{ if(ok && song.paused) song.play().catch(e=>console.warn("[VC] prime play failed:", e.message)); });
   return loaded;
 }
 function drawInstructionPreview(now){
@@ -328,12 +341,12 @@ function loop(){
 
   if(state==="countdown" && now>=countdownEnd){
     state="playing"; playStart=now; lastScoreT=now; document.body.classList.add("gameplay");
-    E.ensureAudio(); E.resume();
-    curVol=0; volTarget=0.8; E.setMasterVolume(0);
+    E.ensureAudio(); E.unlockSession(); E.resume();
+    curVol=0; volTarget=0.8; setSongAudible(0);
   }
 
   if(state==="playing"){
-    E.resume();
+    E.ensureAudio(); E.resume();
     const motionThr=isMobileDevice()?HAND_MOTION_MIN:E.MOTION_MIN;
     const {moving:handsMoving}=E.handsAreMoving(results, now, motionThr);
     // Beat mode: conducting ictus → tempo; hand motion → audio on/off + volume height
@@ -347,10 +360,10 @@ function loop(){
     curRate += ((conducting?targetRate:STOP_RATE)-curRate)*RATE_EASE;
     const hh=E.handHeight(results); if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);
     curVol += ((handsMoving?volTarget:0)-curVol)*VOL_EASE;
-    E.setMasterVolume(handsMoving?curVol:0);
+    setSongAudible(handsMoving?curVol:0);
     if(hasMusic){
       song.playbackRate=E.clamp(curRate,0.25,3);
-      if(song.paused && handsMoving){ song.play().catch(()=>{}); }
+      if(song.paused && handsMoving) song.play().catch(e=>console.warn("[VC] play on motion:", e.message));
     } else {
       advanceScore(now, handsMoving);
     }

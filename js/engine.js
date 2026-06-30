@@ -137,7 +137,16 @@ export function handsAreMoving(results, now, threshold){
   const motion=handMotion(results, now);
   const peak=motionBuf.length? Math.max(...motionBuf.map(s=>s.v)) : 0;
   const thr=threshold!=null? threshold : MOTION_MIN;
-  return { moving:peak>=thr || motion>=thr*0.65, motion, peak };
+  let trailV=0;
+  if(results?.landmarks){
+    for(const label in trails){
+      const tr=trails[label]; if(!tr.length) continue;
+      const tip=tr[tr.length-1];
+      if(now-tip.t<400) trailV=Math.max(trailV, tip.v);
+    }
+  }
+  const moving=peak>=thr || motion>=thr*0.65 || trailV>=thr*1.4;
+  return { moving, motion, peak, trailV };
 }
 
 /* ===================== Fingertip trails ===================== */
@@ -253,12 +262,17 @@ export function parseMidi(buf){
 }
 
 /* ===================== Synth + audio graph ===================== */
-let audioCtx=null, scoreGain=null, analyser=null, noiseBuf=null;
+let audioCtx=null, scoreGain=null, analyser=null, noiseBuf=null, mediaSrc=null, sessionNode=null;
+let directMedia=false;
 const isMobileDevice = ()=> /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 let MAX_VOICES=16, activeVoices=[];
 export function setMaxVoices(n){ MAX_VOICES=n; }
+export function isDirectMedia(){ return directMedia; }
 export function ensureAudio(){
-  if(audioCtx) return audioCtx;
+  if(audioCtx){
+    if(audioCtx.state==="suspended") audioCtx.resume().catch(()=>{});
+    return audioCtx;
+  }
   audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   scoreGain=audioCtx.createGain(); scoreGain.gain.value=0.8;
   analyser=audioCtx.createAnalyser(); analyser.fftSize=1024;
@@ -268,19 +282,32 @@ export function ensureAudio(){
   if(isMobileDevice()){ MAX_VOICES=Math.min(MAX_VOICES, 8); AMP_MIN=Math.min(AMP_MIN, 0.028); }
   return audioCtx;
 }
+// iOS/Safari: keep a near-silent node running after the user gesture so the session stays unlocked.
+export function unlockSession(){
+  const ctx=ensureAudio();
+  ctx.resume().catch(()=>{});
+  if(sessionNode) return;
+  const g=ctx.createGain(); g.gain.value=0.0001;
+  const osc=ctx.createOscillator(); osc.frequency.value=440;
+  osc.connect(g).connect(ctx.destination); osc.start();
+  sessionNode={ osc, g };
+}
 export const getAudioCtx=()=>audioCtx;
 export const getAnalyser=()=>analyser;
 export async function resume(){ if(audioCtx && audioCtx.state==="suspended"){ try{ await audioCtx.resume(); }catch(e){} } }
-// route an <audio>/<video> element through scoreGain (so volume + analyser apply)
-let mediaSrc=null;
+// route an <audio>/<video> element through scoreGain (desktop). Mobile uses the element directly (more reliable on iOS).
 export function connectMedia(el){
   ensureAudio();
+  if(isMobileDevice()){ directMedia=true; return null; }
   if(mediaSrc) return mediaSrc;
   mediaSrc=audioCtx.createMediaElementSource(el);
   mediaSrc.connect(scoreGain);
   return mediaSrc;
 }
-export function setMasterVolume(v){ if(scoreGain) scoreGain.gain.setTargetAtTime(clamp(v,0,1), audioCtx.currentTime, 0.05); }
+export function setMasterVolume(v){
+  if(!scoreGain || !audioCtx) return;
+  scoreGain.gain.setTargetAtTime(clamp(v,0,1), audioCtx.currentTime, 0.05);
+}
 function patch(prog){
   if(prog<8)  return {type:"triangle",a:0.005,r:0.25,g:0.9};
   if(prog<16) return {type:"triangle",a:0.005,r:0.18,g:0.8};
@@ -296,7 +323,8 @@ function patch(prog){
 }
 // Schedule a note to start at audio time `when` (defaults to now).
 export function playNote(midi, vel, durSec, prog, ch, when){
-  ensureAudio();
+  const ctx=ensureAudio();
+  if(ctx.state==="suspended") ctx.resume().catch(()=>{});
   const t=when!=null?when:audioCtx.currentTime, dur=Math.max(0.12,durSec);
   if(activeVoices.length>=MAX_VOICES){
     activeVoices.sort((a,b)=>a.start-b.start); const v=activeVoices.shift();
