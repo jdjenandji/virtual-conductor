@@ -282,15 +282,17 @@ export function ensureAudio(){
   if(isMobileDevice()){ MAX_VOICES=Math.min(MAX_VOICES, 8); AMP_MIN=Math.min(AMP_MIN, 0.028); }
   return audioCtx;
 }
-// iOS/Safari: keep a near-silent node running after the user gesture so the session stays unlocked.
+// iOS/Safari: silent buffer loop at zero gain keeps the audio session open after a user gesture.
 export function unlockSession(){
   const ctx=ensureAudio();
   ctx.resume().catch(()=>{});
   if(sessionNode) return;
-  const g=ctx.createGain(); g.gain.value=0.0001;
-  const osc=ctx.createOscillator(); osc.frequency.value=440;
-  osc.connect(g).connect(ctx.destination); osc.start();
-  sessionNode={ osc, g };
+  const g=ctx.createGain(); g.gain.value=0;
+  g.connect(ctx.destination);
+  const buf=ctx.createBuffer(1,1,ctx.sampleRate);
+  const src=ctx.createBufferSource(); src.buffer=buf; src.loop=true;
+  src.connect(g); src.start();
+  sessionNode={ src, g };
 }
 export const getAudioCtx=()=>audioCtx;
 export const getAnalyser=()=>analyser;

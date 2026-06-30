@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=64";
+import * as E from "./engine.js?v=65";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -47,8 +47,8 @@ const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
 let selHall=0, selCond=0;   // menu cursor positions
 
 /* ---- tuning ---- */
-const RATE_MIN=0.84, RATE_MAX=1.22; // Beat mode: playbackRate = yourBPM / refBPM, clamped here
-const RATE_EASE=0.05, VOL_EASE=0.12, STOP_RATE=0.6;
+const RATE_MIN=0.84, RATE_MAX=1.22;
+const RATE_EASE=0.03, VOL_ATTACK=0.32, VOL_RELEASE=0.1, AUDIO_HOLD_S=0.35;
 const MATCH_WIN=0.20;               // on-tempo window around 1×
 const JUDGE_WIN=0.06;               // tighter HUD feedback; scoring remains forgiving
 const BEAT_AMP=0.04, BEAT_BUF=3, HAND_MOTION_MIN=0.025;    // beat tempo; hand speed gate for audio
@@ -78,6 +78,7 @@ let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
 let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
+let audioEngaged=false, handsQuietT=0, musicArmed=false, lastSongRate=1;
 
 /* ===================== boot ===================== */
 const MENU_STATES=new Set(["intro","title","stageselect","conductorselect","instructions"]);
@@ -200,7 +201,7 @@ function goTitle(){ setCameraPreview(false); setGameplayCamera(false); state="ti
 function goStageSelect(){ setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
 function goConductorSelect(){ setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
 function goInstructions(){ state="instructions"; refreshInstructions(); E.resetTrails(); showScreen("instructions"); setCameraPreview(true);
-  if(!pendingMusicLoad) pendingMusicLoad=primeMusic();
+  muteSong(); if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
   ensureCamera().then(ensureTracking).catch(e=>{ $("instCamera").textContent="CAMERA/TRAIL ERROR: "+e.message; }); }
 function refreshInstructions(){
   $("instCamera").textContent="CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW";
@@ -273,17 +274,18 @@ async function beginGame(){
   pendingMusicLoad=null;
   console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc, "direct", E.isDirectMedia());
   if(hasMusic){
-    song.currentTime=0;
-    await E.resume();
-    setSongAudible(0);
-    try{ await song.play(); }catch(e){ console.warn("[VC] arm music failed:", e.message); }
+    song.currentTime=0; song.pause(); musicArmed=false;
+    muteSong();
+    try{ await song.play(); song.pause(); song.currentTime=0; muteSong(); }catch(e){ console.warn("[VC] warm unlock:", e.message); }
   }else song.pause();
+  muteSong();
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
   E.resetBeats(); E.resetTrails(); E.resetMotion();
+  audioEngaged=false; handsQuietT=0; lastSongRate=1;
   setStatus(""); showScreen(null);
   setGameplayCamera(true);
   state="countdown"; countdownEnd=performance.now()+3000;
@@ -304,23 +306,29 @@ function tryLoadMusic(){
   });
 }
 let pendingMusicLoad=null;
-function unlockGameplayAudio(){
-  E.ensureAudio(); E.unlockSession(); E.resume();
-  if(!pendingMusicLoad) pendingMusicLoad=primeMusic();
+function muteSong(){
+  if(E.isDirectMedia()) song.volume=0;
+  else E.setMasterVolume(0);
 }
 function setSongAudible(v){
   const vol=E.clamp(v,0,1);
-  if(hasMusic && E.isDirectMedia()) song.volume=vol;
+  if(E.isDirectMedia()) song.volume=vol;
   else E.setMasterVolume(vol);
 }
-function primeMusic(){
+function preloadMusic(){
   song.loop=true; song.preservesPitch=true; song.webkitPreservesPitch=true;
+  return tryLoadMusic();
+}
+function unlockGameplayAudio(){
+  E.ensureAudio(); E.unlockSession(); E.resume();
   try{ E.connectMedia(song); }catch(e){ console.warn("[VC] connectMedia failed:", e.message); }
-  song.volume=E.isDirectMedia()?0:1;
-  setSongAudible(0);
-  const loaded=tryLoadMusic();
-  loaded.then(ok=>{ if(ok && song.paused) song.play().catch(e=>console.warn("[VC] prime play failed:", e.message)); });
-  return loaded;
+  song.volume=0;
+  if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
+  // iOS: touch-unlock the media element silently during the user gesture (no audible output)
+  if(song.readyState>=2 && song.paused){
+    const p=song.play();
+    if(p&&p.then) p.then(()=>{ song.pause(); song.currentTime=0; muteSong(); }).catch(()=>{});
+  }
 }
 function drawInstructionPreview(now){
   pctx.clearRect(0,0,preview.width,preview.height);
@@ -335,37 +343,53 @@ function loop(){
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
-  if(MENU_STATES.has(state)){ fctx.clearRect(0,0,field.width,field.height); if(state==="instructions") drawInstructionPreview(now); 
+  if(MENU_STATES.has(state)){ muteSong(); fctx.clearRect(0,0,field.width,field.height); if(state==="instructions") drawInstructionPreview(now);
     document.body.classList.remove("gameplay"); return; }
   const results=E.detect(video, now);
 
+  if(state==="loading" || state==="countdown") muteSong();
+
   if(state==="countdown" && now>=countdownEnd){
     state="playing"; playStart=now; lastScoreT=now; document.body.classList.add("gameplay");
-    E.ensureAudio(); E.unlockSession(); E.resume();
-    curVol=0; volTarget=0.8; setSongAudible(0);
+    E.ensureAudio(); E.resume();
+    curVol=0; volTarget=0.8; muteSong();
   }
 
   if(state==="playing"){
-    E.ensureAudio(); E.resume();
+    E.ensureAudio();
     const motionThr=isMobileDevice()?HAND_MOTION_MIN:E.MOTION_MIN;
-    const {moving:handsMoving}=E.handsAreMoving(results, now, motionThr);
-    // Beat mode: conducting ictus → tempo; hand motion → audio on/off + volume height
+    const {moving:handsRaw}=E.handsAreMoving(results, now, motionThr);
+    if(handsRaw){ handsQuietT=0; audioEngaged=true; }
+    else if(audioEngaged){ handsQuietT+=dt; if(handsQuietT>=AUDIO_HOLD_S) audioEngaged=false; }
+    const handsAudible=audioEngaged;
     E.detectBeats(results, now);
     const bs=E.beatState();
     const med = bs.bpm ? 60000/bs.bpm : 600;
     const beatTimeout = Math.max(1500, 2.2*med);
     const recentBeat = bs.last && (now-bs.last)<beatTimeout;
     const conducting = bs.n>=1 && recentBeat;
-    const targetRate = bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX) : curRate;
-    curRate += ((conducting?targetRate:STOP_RATE)-curRate)*RATE_EASE;
+    const targetRate = conducting && bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX) : 1;
+    curRate += (targetRate-curRate)*RATE_EASE;
     const hh=E.handHeight(results); if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);
-    curVol += ((handsMoving?volTarget:0)-curVol)*VOL_EASE;
-    setSongAudible(handsMoving?curVol:0);
+    if(handsAudible) curVol+=(volTarget-curVol)*VOL_ATTACK;
+    else curVol+=(0-curVol)*VOL_RELEASE;
     if(hasMusic){
-      song.playbackRate=E.clamp(curRate,0.25,3);
-      if(song.paused && handsMoving) song.play().catch(e=>console.warn("[VC] play on motion:", e.message));
-    } else {
-      advanceScore(now, handsMoving);
+      if(handsAudible){
+        if(song.paused){
+          muteSong();
+          const p=song.play();
+          if(p&&p.then) p.then(()=>{ musicArmed=true; setSongAudible(curVol); }).catch(e=>console.warn("[VC] play:", e.message));
+          else{ musicArmed=true; setSongAudible(curVol); }
+        }else setSongAudible(curVol);
+        const r=E.clamp(curRate,0.5,1.5);
+        if(Math.abs(r-lastSongRate)>0.02){ song.playbackRate=r; lastSongRate=r; }
+      }else{
+        muteSong();
+        if(Math.abs(lastSongRate-1)>0.02){ song.playbackRate=1; lastSongRate=1; }
+      }
+    }else{
+      setSongAudible(handsAudible?curVol:0);
+      advanceScore(now, handsAudible);
     }
     scoreTick(dt, conducting);
     if(timeLeft(now)<=0) endGame();
@@ -419,6 +443,7 @@ function showPraise(){
 
 function endGame(){
   if(hasMusic && !song.paused) song.pause();
+  muteSong(); musicArmed=false; audioEngaged=false;
   setCameraPreview(false);
   setGameplayCamera(false);
   document.body.classList.remove("gameplay");
