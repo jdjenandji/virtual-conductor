@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=74";
+import * as E from "./engine.js?v=75";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -20,19 +20,19 @@ const $ = id => document.getElementById(id);
    missing file falls back to a drawn/CSS placeholder (see buildMenus onerror).
    `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
 const HALLS = [
-  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", x:51, y:38, fx:3.0, fy:1.45, lx:3.0, ly:3.15, backdrop:"assets/backdrop.png" },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", x:50, y:31, fx:-1.45,fy:-.1, lx:-1.45,ly:1.8, locked:true, backdrop:"assets/halls/berlin.png" },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   x:27, y:39, fx:1.0, fy:1.25, lx:1.0, ly:2.95, locked:true, backdrop:"assets/halls/newyork.png" },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada",x:26, y:31, fx:-.9, fy:-.15,lx:-.9, ly:1.75, locked:true, backdrop:"assets/halls/montreal.png" },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  x:54, y:26, fx:1.1, fy:-.45,lx:1.1, ly:1.25, locked:true, backdrop:"assets/halls/lahti.png" },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    x:86, y:39, fx:.85, fy:-.1, lx:.85, ly:1.75, locked:true, backdrop:"assets/halls/tokyo.png" },
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png" },
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", locked:true, backdrop:"assets/halls/berlin.png" },
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   locked:true, backdrop:"assets/halls/newyork.png" },
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", locked:true, backdrop:"assets/halls/montreal.png" },
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  locked:true, backdrop:"assets/halls/lahti.png" },
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    locked:true, backdrop:"assets/halls/tokyo.png" },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
 // (assets/halls/<id>.mp3 / .mid) — falls back to the shared track + synth score.
 for(const h of HALLS){ h.interior=h.backdrop; h.flagImg="assets/flags/"+h.id+".png";
   h.music="assets/halls/"+h.id+".mp3"; h.piece="assets/halls/"+h.id+".mid"; }
 HALLS[0].music="assets/music.mp3";   // Vienna ships the bundled track
-HALLS[0].interior="assets/halls/vienna.png";  // map preview uses the hall photo; gameplay keeps backdrop.png
+HALLS[0].interior="assets/halls/vienna.png";  // grid preview uses the hall photo; gameplay keeps backdrop.png
 
 const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
   { id:"karajan",   name:"KARAJAN",   born:["5 April 1908","Salzburg, Austria"], orchestra:"Berlin Philharmonic", style:"Burnished, architectural, high-gloss intensity." },
@@ -66,7 +66,7 @@ const BUILTIN={ notes:[
 
 /* ---- DOM ---- */
 const video=$("video"), gameCamera=$("gameCamera"), introVideo=$("introVideo"), playIntroBtn=$("playIntroBtn"), field=$("field"), fctx=field.getContext("2d"), preview=$("previewTrails"), pctx=preview.getContext("2d"), back=$("backdrop"), song=$("song");
-const pins=$("pins"), condGrid=$("condGrid"), hallGrid=$("hallGrid");
+const condGrid=$("condGrid"), hallGrid=$("hallGrid");
 let hasMusic=false, levelHist=[], waveFrame=[];
 
 /* ---- state ---- */
@@ -161,22 +161,16 @@ function buildMenus(){
   const tl=$("titleLogo");
   if(tl){ tl.onload=()=>{ const t=$("titleText"); if(t) t.style.display="none"; };
           tl.onerror=()=>{ tl.style.display="none"; }; tl.src="assets/title.png"; }
-  setImg($("mapImg"), "assets/world-map-dots.png");
-  // world-map pins
-  pins.innerHTML=HALLS.map((h,i)=>
-    `<button class="pin${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}" title="${h.locked?'Locked':'Select '+h.city}" style="left:${h.x}%;top:${h.y}%;--fx:${h.fx||0}vw;--fy:${h.fy||0}vw"><span class="flag flag-${h.id}"></span><span class="nm">${h.city}</span></button>`).join("");
-  pins.querySelectorAll(".pin").forEach(p=>{ const i=+p.dataset.i;
-    p.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
-    p.onclick=()=>{ selHall=i; refreshStageSel();
-      if(isMobileDevice()) return;
-      if(HALLS[i].locked) return;
-      if(applySelection()) goInstructions(); }; });
   if(hallGrid){
     hallGrid.innerHTML=HALLS.map((h,i)=>
       `<button class="hallCard${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}"><span class="hthumb"><span class="initials">${h.city[0]}</span><img alt=""><span class="previewLock" aria-hidden="true">LOCKED</span></span><span class="hname">${h.city}</span><span class="hsub">${h.hallName}</span></button>`).join("");
     hallGrid.querySelectorAll(".hallCard").forEach(card=>{ const i=+card.dataset.i;
       setImg(card.querySelector("img"), HALLS[i].interior);
-      card.onclick=()=>{ selHall=i; refreshStageSel(); }; });
+      card.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
+      card.onclick=()=>{ selHall=i; refreshStageSel();
+        if(isMobileDevice()) return;
+        if(HALLS[i].locked) return;
+        if(applySelection()) goInstructions(); }; });
   }
   // conductor cards
   condGrid.innerHTML=CONDUCTORS.map((c,i)=>
@@ -188,7 +182,6 @@ function buildMenus(){
 }
 function refreshStageSel(){
   const h=HALLS[selHall];
-  pins.querySelectorAll(".pin").forEach((p,i)=>p.classList.toggle("sel", i===selHall));
   if(hallGrid) hallGrid.querySelectorAll(".hallCard").forEach((c,i)=>c.classList.toggle("sel", i===selHall));
   $("hallPreview").classList.toggle("locked", !!h.locked);
   $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
@@ -196,7 +189,14 @@ function refreshStageSel(){
   const selBtn=$("stageSelectBtn");
   if(selBtn){ selBtn.disabled=!!h.locked; selBtn.textContent=h.locked?"LOCKED":"SELECT"; }
 }
-function stepHall(dir){ selHall=(selHall+dir+HALLS.length)%HALLS.length; refreshStageSel(); }
+function stepHallGrid(dx,dy){
+  const cols=3, N=HALLS.length, row=Math.floor(selHall/cols), col=selHall%cols;
+  let nr=row+dy, nc=col+dx;
+  if(nc<0||nc>=cols) return;
+  const ni=nr*cols+nc;
+  if(ni<0||ni>=N) return;
+  selHall=ni; refreshStageSel();
+}
 function refreshCondSel(){
   const c=CONDUCTORS[selCond], h=HALLS[selHall];
   condGrid.querySelectorAll(".condCard").forEach((el,i)=>el.classList.toggle("sel", i===selCond));
@@ -255,8 +255,11 @@ function onKey(e){
   if(state==="desktopOnly") return;
   if(state==="title"){ if(e.key==="Enter"||e.key===" ") goConductorSelect(); return; }
   if(state==="stageselect"){
-    if(e.key==="ArrowRight"||e.key==="ArrowDown") stepHall(1);
-    else if(e.key==="ArrowLeft"||e.key==="ArrowUp") stepHall(-1);
+    const cols=3;
+    if(e.key==="ArrowRight") stepHallGrid(1,0);
+    else if(e.key==="ArrowLeft") stepHallGrid(-1,0);
+    else if(e.key==="ArrowDown") stepHallGrid(0,1);
+    else if(e.key==="ArrowUp") stepHallGrid(0,-1);
     else if(e.key==="Enter"||e.key===" "){ if(applySelection()) goInstructions(); }
     else if(e.key==="Escape") goConductorSelect();
     return;
