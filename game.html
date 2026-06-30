@@ -154,13 +154,16 @@
   #introVideo{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000; }
   #introScreen:after{ content:""; position:absolute; inset:0; pointer-events:none;
     background:linear-gradient(180deg, rgba(0,0,0,.16), transparent 28%, rgba(0,0,0,.36)); }
-  .introBtns{ position:absolute; left:0; right:0; bottom:3%; z-index:2; display:flex; justify-content:center; }
-  .introBtns button{ background:rgba(0,0,0,.48); border:2px solid #fff; padding:.7vw 1vw;
-    color:#fff06a; font-size:.78vw; text-shadow:2px 2px #000; }
-  .introBtns button:hover{ filter:none; color:#fff; background:rgba(30,42,120,.72); }
-  #playIntroBtn{ background:transparent; border:0; padding:.5vw 1vw; font-size:1vw; animation:titleBlink 1.05s steps(2,end) infinite; }
-  #playIntroBtn:hover{ background:transparent; }
-  #skipIntroBtn{ position:absolute; right:2.4%; bottom:0; }
+  .introBtns{ position:absolute; left:0; right:0; bottom:3%; z-index:2; display:flex; justify-content:center; pointer-events:none; }
+  #playIntroBtn{ pointer-events:auto; background:transparent; border:0; padding:.5vw 1vw; font-size:1vw;
+    color:#fff06a; text-shadow:2px 2px #000; animation:titleBlink 1.05s steps(2,end) infinite; }
+  #playIntroBtn:hover{ filter:none; color:#fff; background:transparent; }
+  /* YouTube-style skip control — bottom-right on the video */
+  #skipIntroBtn{ position:absolute; right:12px; bottom:12px; z-index:3; pointer-events:auto;
+    background:rgba(0,0,0,.8); border:none; border-radius:2px; box-shadow:none;
+    color:#fff; font-size:14px; font-weight:500; letter-spacing:0; text-shadow:none; text-transform:none;
+    padding:10px 16px; min-height:36px; animation:none; }
+  #skipIntroBtn:hover,#skipIntroBtn:active{ filter:none; color:#fff; background:rgba(0,0,0,.92); }
   .menuTitle{ position:absolute; top:1.3%; left:0; width:100%; text-align:center; z-index:5;
     font-size:2.45vw; color:#ffc66a; text-shadow:2px 2px #542600,0 0 10px #ff9a24; letter-spacing:.18vw; }
   
@@ -240,6 +243,16 @@
     #titleScreen .sub{ font-size:clamp(11px,3vw,16px); letter-spacing:clamp(1px,0.4vw,3px); }
     #titleScreen .titleCredits{ font-size:clamp(8px,1.8vw,11px); bottom:10%; letter-spacing:clamp(1px,0.2vw,2px); }
     #titleScreen button{ font-size:clamp(11px,2.5vw,14px); bottom:5%; }
+
+    /* Intro video controls: large touch targets; skip = YouTube skip-ad */
+    .introBtns{ bottom:max(5%, env(safe-area-inset-bottom,0px)); }
+    #playIntroBtn{ font-size:clamp(16px,4.5vw,22px); padding:clamp(12px,3vw,16px) clamp(20px,5vw,32px);
+      min-height:48px; min-width:120px; background:transparent; border:none; box-shadow:none; color:#fff06a; }
+    #skipIntroBtn{ right:max(12px, env(safe-area-inset-right,0px));
+      bottom:max(16px, env(safe-area-inset-bottom,0px));
+      font-size:clamp(14px,3.6vw,16px); padding:clamp(12px,3vw,14px) clamp(16px,4.2vw,22px);
+      min-height:44px; border:none; border-radius:2px; background:rgba(0,0,0,.8); box-shadow:none;
+      text-shadow:none; font-weight:500; }
   }
   
   /* Very small screens */
@@ -476,7 +489,8 @@
     <!-- intro video -->
     <div id="introScreen" class="overlay">
       <video id="introVideo" playsinline preload="auto"></video>
-      <div class="introBtns"><button id="playIntroBtn">START</button><button id="skipIntroBtn">SKIP</button></div>
+      <div class="introBtns"><button id="playIntroBtn">START</button></div>
+      <button type="button" id="skipIntroBtn" style="display:none">Skip Ad</button>
     </div>
 
     <!-- title screen -->
