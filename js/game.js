@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=67";
+import * as E from "./engine.js?v=68";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -79,7 +79,7 @@ let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
 let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
-let musicPlaying=false, lastVolSent=-1, hudTick=0;
+let musicPlaying=false, lastVolSent=-1, hudTick=0, renderTick=0;
 
 /* ===================== boot ===================== */
 const MENU_STATES=new Set(["intro","title","stageselect","conductorselect","instructions"]);
@@ -105,10 +105,12 @@ loadBackdrop(); startIntro();
 requestAnimationFrame(loop);
 
 function resize(){
-  const mob=isMobileDevice();
-  field.width=mob?640:1280; field.height=mob?400:800;
-  preview.width=mob?480:640; preview.height=mob?360:480;
+  const mob=isMobileDevice(), ios=E.isIOSDevice();
+  field.width=ios?480:mob?640:1280; field.height=ios?300:mob?400:800;
+  preview.width=ios?384:mob?480:640; preview.height=ios?288:mob?360:480;
 }
+function trackingVideo(){ return ($("stage").classList.contains("gameplayCamera") && gameCamera.srcObject)? gameCamera : video; }
+function detectInterval(){ return isMobileDevice()?E.DETECT_INTERVAL_MS:0; }
 function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.display="none"; }; back.src=CONFIG.assets.backdrop; }
 
 /* ===================== Menus (title / conductor / stage select) ===================== */
@@ -200,8 +202,14 @@ function refreshCondSel(){
 }
 function setCameraPreview(on){ $("stage").classList.toggle("cameraLive", !!on); if(!on) pctx.clearRect(0,0,preview.width,preview.height); }
 function setGameplayCamera(on){ $("stage").classList.toggle("gameplayCamera", !!on);
-  if(on && video.srcObject){ if(gameCamera.srcObject!==video.srcObject) gameCamera.srcObject=video.srcObject; gameCamera.play().catch(()=>{}); }
-  else if(!on) gameCamera.pause(); }
+  if(on && video.srcObject){
+    if(gameCamera.srcObject!==video.srcObject) gameCamera.srcObject=video.srcObject;
+    video.pause();
+    gameCamera.play().catch(()=>{});
+  }else{
+    gameCamera.pause();
+    if(video.srcObject && state==="instructions") video.play().catch(()=>{});
+  } }
 function goTitle(){ setCameraPreview(false); setGameplayCamera(false); state="title"; showScreen("titleScreen"); }
 function goStageSelect(){ setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
 function goConductorSelect(){ setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
@@ -285,7 +293,7 @@ async function beginGame(){
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
-  E.resetBeats(); E.resetTrails(); E.resetMotion();
+  E.resetBeats(); E.resetTrails(); E.resetMotion(); E.resetDetectThrottle();
   musicPlaying=false; lastVolSent=-1; curRate=1;
   setStatus(""); showScreen(null);
   setGameplayCamera(true);
@@ -332,9 +340,9 @@ function unlockGameplayAudio(){
 function drawInstructionPreview(now){
   pctx.clearRect(0,0,preview.width,preview.height);
   if(!cameraReady || !trackingReady) return;
-  const results=E.detect(video, now);
+  const results=E.detect(video, now, detectInterval());
   E.updateTrails(results, now);
-  E.drawTrails(pctx, preview, now);
+  if(!isMobileDevice() || ++renderTick%2===0) E.drawTrails(pctx, preview, now);
 }
 
 /* ===================== main loop ===================== */
@@ -342,9 +350,12 @@ function loop(){
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
-  if(MENU_STATES.has(state)){ muteSong(); fctx.clearRect(0,0,field.width,field.height); if(state==="instructions") drawInstructionPreview(now);
+  const mob=isMobileDevice();
+  if(MENU_STATES.has(state)){ muteSong(); if(!mob || ++renderTick%2===0) fctx.clearRect(0,0,field.width,field.height);
+    if(state==="instructions") drawInstructionPreview(now);
     document.body.classList.remove("gameplay"); return; }
-  const results=E.detect(video, now);
+  const trackVid=trackingVideo();
+  const results=E.detect(trackVid, now, detectInterval());
 
   if(state==="loading" || state==="countdown"){
     if(hasMusic && !song.paused){ song.pause(); musicPlaying=false; }
@@ -393,8 +404,8 @@ function loop(){
   }
 
   E.updateTrails(results, now);
-  drawField(now);
-  if(++hudTick&1 || !isMobileDevice()) updateHud(now);
+  if(!mob || state!=="playing" || ++renderTick%2===0) drawField(now);
+  if(++hudTick&1 || !mob) updateHud(now);
 }
 function timeLeft(now){ return state==="playing" ? Math.max(0, CONFIG.gameSeconds-(now-playStart)/1000) : CONFIG.gameSeconds; }
 
@@ -457,8 +468,20 @@ function endGame(){
 
 /* ===================== field rendering ===================== */
 function drawField(now){
-  const W=field.width,H=field.height; fctx.clearRect(0,0,W,H);
-  drawGrid(W,H); drawHighway(W,H); E.drawTrails(fctx, field, now);
+  const W=field.width,H=field.height, lite=isMobileDevice();
+  fctx.clearRect(0,0,W,H);
+  if(lite){ drawGridLite(W,H); }
+  else { drawGrid(W,H); drawHighway(W,H); }
+  E.drawTrails(fctx, field, now);
+}
+function drawGridLite(W,H){
+  const vpx=W/2, top=H*0.34, bot=H*0.94;
+  fctx.fillStyle="rgba(0,0,0,.32)"; fctx.beginPath();
+  fctx.moveTo(vpx-W*.055,top); fctx.lineTo(vpx+W*.055,top); fctx.lineTo(W*.91,bot); fctx.lineTo(W*.09,bot); fctx.closePath(); fctx.fill();
+  fctx.strokeStyle="rgba(255,184,64,.35)"; fctx.lineWidth=1.5;
+  fctx.beginPath(); fctx.moveTo(vpx,top); fctx.lineTo(vpx,bot); fctx.stroke();
+  fctx.strokeStyle="rgba(255,122,22,.5)"; fctx.lineWidth=2;
+  fctx.beginPath(); fctx.moveTo(vpx-W*.055,top); fctx.lineTo(W*.09,bot); fctx.moveTo(vpx+W*.055,top); fctx.lineTo(W*.91,bot); fctx.stroke();
 }
 function drawGrid(W,H){
   const vpx=W/2, top=H*0.34, bot=H*0.94, g=fctx.createLinearGradient(0,top,0,bot);
@@ -491,7 +514,7 @@ function pushLevel(){
   }
   levelHist.push(lvl); while(levelHist.length>(mob?48:72)) levelHist.shift();
 }
-function drawHighway(W,H){ pushLevel(); drawLiveHighway(W,H); }
+function drawHighway(W,H){ if(!isMobileDevice()){ pushLevel(); drawLiveHighway(W,H); } }
 // mirrored waveform highway flowing toward the conductor
 function drawLiveHighway(W,H){
   const L=waveFrame.length||levelHist.length; if(L<2) return;

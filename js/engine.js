@@ -22,17 +22,23 @@ export function roundRect(ctx,x,y,w,h,r){ ctx.beginPath();
 /* ===================== Hand tracking ===================== */
 const MODEL_URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const WASM_URL ="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-let handLandmarker=null, lastVideoTime=-1, lastResults=null;
+let handLandmarker=null, lastVideoTime=-1, lastResults=null, lastDetectT=0;
 export let HAND_CONNECTIONS=[];
+const isIOS = ()=> /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+const isMobileUA = ()=> isIOS() || /Android|IEMobile|Opera Mini/i.test(navigator.userAgent);
+export const isIOSDevice = isIOS;
+export const DETECT_INTERVAL_MS = isIOS() ? 80 : 48; // ~12fps iOS, ~20fps other mobile
 
 export async function initTracking(){
   const vision=await FilesetResolver.forVisionTasks(WASM_URL);
   const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error("init timed out")),ms))]);
-  for(const delegate of ["GPU","CPU"]){
+  const delegates=isIOS()?["CPU"]:["GPU","CPU"];
+  const numHands=isIOS()?1:2;
+  for(const delegate of delegates){
     try{
       const create=HandLandmarker.createFromOptions(vision,{
         baseOptions:{ modelAssetPath:MODEL_URL, delegate },
-        runningMode:"VIDEO", numHands:2 });
+        runningMode:"VIDEO", numHands });
       handLandmarker=await (delegate==="GPU"?withTimeout(create,12000):create);
       HAND_CONNECTIONS=HandLandmarker.HAND_CONNECTIONS;
       return delegate;
@@ -40,20 +46,27 @@ export async function initTracking(){
   }
 }
 export async function startCamera(video){
-  const isMobile = /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
-  const width = isMobile ? 640 : 1280;
-  const height = isMobile ? 480 : 720;
-  const stream=await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:width}, height:{ideal:height} }, audio:false });
+  const mob=isMobileUA();
+  const width=isIOS()?384:mob?480:1280;
+  const height=isIOS()?288:mob?360:720;
+  const videoOpts={ width:{ideal:width}, height:{ideal:height} };
+  if(mob) videoOpts.frameRate={ ideal:15, max:24 };
+  const stream=await navigator.mediaDevices.getUserMedia({ video:videoOpts, audio:false });
   video.srcObject=stream; await video.play();
 }
-export function detect(video, now){
+export function detect(video, now, throttleMs=0){
   if(!handLandmarker) return null;
-  if(video.readyState>=2 && video.currentTime!==lastVideoTime){
-    lastVideoTime=video.currentTime;
-    lastResults=handLandmarker.detectForVideo(video, now);
-  }
+  if(video.readyState<2) return lastResults;
+  const newFrame=video.currentTime!==lastVideoTime;
+  if(!newFrame) return lastResults;
+  lastVideoTime=video.currentTime;
+  const gap=throttleMs||0;
+  if(gap && now-lastDetectT<gap) return lastResults;
+  lastDetectT=now;
+  lastResults=handLandmarker.detectForVideo(video, now);
   return lastResults;
 }
+export function resetDetectThrottle(){ lastVideoTime=-1; lastDetectT=0; lastResults=null; }
 export function drawHand(ctx,canvas,lm,color){
   const W=canvas.width,H=canvas.height, toPx=p=>[p.x*W,p.y*H];
   ctx.strokeStyle=color; ctx.lineWidth=Math.max(2,W/320); ctx.lineCap="round";
@@ -142,7 +155,7 @@ export function handsAreMoving(results, now, threshold){
 }
 
 /* ===================== Fingertip trails ===================== */
-const TRAIL_MS=2000, TRAIL_VREF=1.2;
+const TRAIL_MS=2000, TRAIL_VREF=1.2, TRAIL_LITE_MS=900;
 let trails={}, trailFrame=0;
 export function resetTrails(){ trails={}; trailFrame=0; }
 function catmullResample(pts, perSeg){
@@ -162,6 +175,8 @@ function catmullResample(pts, perSeg){
 }
 const lerpColor=(a,b,t)=>[a[0]+(b[0]-a[0])*t|0,a[1]+(b[1]-a[1])*t|0,a[2]+(b[2]-a[2])*t|0];
 export function updateTrails(results, now){
+  const lite=isIOS() || (typeof window!=="undefined" && window.innerWidth<800);
+  const maxMs=lite?TRAIL_LITE_MS:TRAIL_MS;
   if(results?.landmarks){
     results.landmarks.forEach((lm,i)=>{
       const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
@@ -171,21 +186,41 @@ export function updateTrails(results, now){
       const sx=last? last.x*0.35+tip.x*0.65 : tip.x;
       const sy=last? last.y*0.35+tip.y*0.65 : tip.y;
       let v=0; if(last){ const dt=(now-last.t)/1000; if(dt>0) v=Math.hypot(sx-last.x,sy-last.y)/dt; }
-      tr.push({ x:sx, y:sy, t:now, v });
+      if(!lite || !last || now-last.t>32) tr.push({ x:sx, y:sy, t:now, v });
     });
   }
-  for(const k in trails){ const tr=trails[k]; while(tr.length && now-tr[0].t>TRAIL_MS) tr.shift(); if(tr.length===0) delete trails[k]; }
+  for(const k in trails){ const tr=trails[k]; while(tr.length && now-tr[0].t>maxMs) tr.shift(); if(tr.length===0) delete trails[k]; }
+}
+function drawTrailsLite(ctx, W, H, now){
+  ctx.save(); ctx.lineCap="round"; ctx.lineJoin="round";
+  for(const k in trails){
+    const raw=trails[k]; if(raw.length<2) continue;
+    ctx.strokeStyle="rgba(255,150,40,0.55)"; ctx.lineWidth=Math.max(2,W/180);
+    ctx.beginPath();
+    const step=Math.max(1, Math.floor(raw.length/24));
+    let started=false;
+    for(let i=0;i<raw.length;i+=step){
+      const p=raw[i], age=clamp((now-p.t)/TRAIL_LITE_MS,0,1);
+      if(age>=1) continue;
+      const x=p.x*W, y=p.y*H;
+      if(!started){ ctx.moveTo(x,y); started=true; } else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 export function drawTrails(ctx, canvas, now){
   const W=canvas.width, H=canvas.height;
-  const isMobile = W < 800 || /Android|iPhone|iPad|iPod|IEMobile/i.test(navigator.userAgent);
-  if(isMobile && ++trailFrame%2) return;
+  const lite=isIOS() || W<800;
+  if(lite){
+    if(++trailFrame%3) return;
+    drawTrailsLite(ctx,W,H,now); return;
+  }
   ctx.save(); ctx.globalCompositeOperation="lighter"; ctx.lineCap="round"; ctx.lineJoin="round";
   for(const k in trails){
     const raw=trails[k]; if(raw.length<3) continue;
-    const resampleRate = isMobile ? 4 : 5;
-    const pts=catmullResample(raw,resampleRate), N=pts.length;
-    const passes = isMobile ? [ {wm:1.2,am:0.65} ] : [ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
+    const pts=catmullResample(raw,5), N=pts.length;
+    const passes=[ {wm:4.0,am:0.07},{wm:2.0,am:0.16},{wm:1.0,am:0.85} ];
     for(const ps of passes){
       for(let i=1;i<N;i++){
         const p=pts[i], q=pts[i-1];
@@ -197,13 +232,11 @@ export function drawTrails(ctx, canvas, now){
         ctx.beginPath(); ctx.moveTo(q.x*W,q.y*H); ctx.lineTo(p.x*W,p.y*H); ctx.stroke();
       }
     }
-    if(!isMobile){
-      const tip=raw[raw.length-1], velN=clamp(tip.v/TRAIL_VREF,0,1);
-      const r=(W/90)*(0.5+0.9*velN), gx=tip.x*W, gy=tip.y*H;
-      const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
-      grad.addColorStop(0,"rgba(255,224,160,0.9)"); grad.addColorStop(0.4,"rgba(255,140,0,0.45)"); grad.addColorStop(1,"rgba(255,140,0,0)");
-      ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
-    }
+    const tip=raw[raw.length-1], velN=clamp(tip.v/TRAIL_VREF,0,1);
+    const r=(W/90)*(0.5+0.9*velN), gx=tip.x*W, gy=tip.y*H;
+    const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
+    grad.addColorStop(0,"rgba(255,224,160,0.9)"); grad.addColorStop(0.4,"rgba(255,140,0,0.45)"); grad.addColorStop(1,"rgba(255,140,0,0)");
+    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
   }
   ctx.restore();
 }
@@ -272,7 +305,7 @@ export function ensureAudio(){
   scoreGain.connect(analyser); analyser.connect(audioCtx.destination);
   noiseBuf=audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
   const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
-  if(isMobileDevice()){ MAX_VOICES=Math.min(MAX_VOICES, 8); AMP_MIN=Math.min(AMP_MIN, 0.028); }
+  if(isMobileDevice()){ MAX_VOICES=Math.min(MAX_VOICES, 6); AMP_MIN=Math.min(AMP_MIN, 0.028); }
   return audioCtx;
 }
 // iOS/Safari: silent buffer loop at zero gain keeps the audio session open after a user gesture.
