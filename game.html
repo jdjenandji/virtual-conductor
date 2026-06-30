@@ -20,7 +20,8 @@
   #gameCamera{ display:none; position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
     transform:scaleX(-1); opacity:.1; z-index:1; pointer-events:none; }
   #stage.gameplayCamera #gameCamera{ display:block; }
-  #field{ z-index:2; transform:translateZ(0); }
+  #stage.gyroPlay #gameCamera{ display:none !important; }
+  #stage.gyroPlay #field{ z-index:2; }
   #video{ display:none; width:100%; aspect-ratio:4/3;
     object-fit:cover; transform:scaleX(-1); background:#000; border:3px solid #fff; border-radius:4px;
     box-shadow:0 0 0 3px #05070f, 0 0 16px rgba(255,207,63,.55); }
@@ -568,6 +569,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=68"></script>
+<script type="module" src="js/game.js?v=69"></script>
 </body>
 </html>

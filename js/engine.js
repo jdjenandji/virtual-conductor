@@ -154,6 +154,76 @@ export function handsAreMoving(results, now, threshold){
   return { moving:motionPeak>=thr, motion, peak:motionPeak };
 }
 
+/* ===================== Gyro conducting (iOS — no camera) ===================== */
+const MOT_BEAT_MIN=0.75, MOT_BEAT_DEBOUNCE=220, MOT_ACTIVE_MIN=0.9, MOT_INTERVAL_BUF=5;
+let motGranted=false, motListening=false, motLastT=0, motPeak=0, motBuf=[];
+let motSig=0, motSigPrev=0, motRising=false, motMax=0, motTrough=0;
+let motLastBeatT=0, motIntervals=[], motUserBPM=0, motBeatFlash=0, motVolSmooth=0.55;
+const motMedian=a=>{ const s=[...a].sort((x,y)=>x-y); const m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+export function motionAvailable(){ return typeof DeviceMotionEvent!=="undefined"; }
+export const isMotionGranted=()=>motGranted;
+export async function requestMotionPermission(){
+  if(!motionAvailable()) return false;
+  if(typeof DeviceMotionEvent.requestPermission==="function"){
+    try{ const s=await DeviceMotionEvent.requestPermission(); motGranted=s==="granted"; return motGranted; }
+    catch(e){ motGranted=false; return false; }
+  }
+  motGranted=true; return true;
+}
+function registerMotBeat(now){
+  const gap=motLastBeatT?now-motLastBeatT:Infinity;
+  if(gap<2000){ motIntervals.push(gap); while(motIntervals.length>MOT_INTERVAL_BUF) motIntervals.shift();
+    motUserBPM=60000/motMedian(motIntervals); }
+  else motIntervals=[];
+  motLastBeatT=now; motBeatFlash=now;
+}
+function onDeviceMotion(e){
+  motLastT=performance.now();
+  const rr=e.rotationRate, ag=e.accelerationIncludingGravity;
+  let signal=0;
+  if(rr) signal=Math.abs(rr.beta||0)*0.045+Math.abs(rr.gamma||0)*0.028+Math.abs(rr.alpha||0)*0.012;
+  if(ag){
+    const ay=ag.y||0, az=ag.z||0;
+    signal=Math.max(signal, Math.abs(ay)*0.38+Math.abs(az)*0.16);
+    motVolSmooth+=(clamp((-ay+9.8)/19.6,0,1)-motVolSmooth)*0.14;
+  }
+  motSig=signal;
+  motBuf.push({t:motLastT,v:signal}); while(motBuf.length && motLastT-motBuf[0].t>700) motBuf.shift();
+  motPeak=signal; for(const s of motBuf) if(s.v>motPeak) motPeak=s.v;
+  const now=motLastT, slope=signal-motSigPrev;
+  if(slope>0){ motRising=true; motMax=Math.max(motMax,signal); }
+  if(motSigPrev>0 && slope<=0 && motRising){
+    if((motMax-motTrough)>MOT_BEAT_MIN && (now-motLastBeatT)>MOT_BEAT_DEBOUNCE) registerMotBeat(now);
+    motTrough=motMax; motRising=false;
+  }
+  if(motSigPrev<0 && slope>=0){ motTrough=signal; motMax=signal; }
+  motSigPrev=signal;
+}
+export function startMotionConducting(){
+  if(!motGranted||motListening) return;
+  window.addEventListener("devicemotion",onDeviceMotion,{passive:true});
+  motListening=true;
+}
+export function stopMotionConducting(){
+  if(!motListening) return;
+  window.removeEventListener("devicemotion",onDeviceMotion);
+  motListening=false;
+}
+export function resetMotionConducting(){
+  motBuf=[]; motPeak=0; motSig=0; motSigPrev=0; motRising=false; motMax=0; motTrough=0;
+  motLastBeatT=0; motIntervals=[]; motUserBPM=0; motBeatFlash=0; motVolSmooth=0.55;
+}
+export function motionIsActive(now, threshold){
+  const thr=threshold!=null?threshold:MOT_ACTIVE_MIN;
+  const stale=now-motLastT>320;
+  let avg=0; for(const s of motBuf) avg+=s.v; avg=motBuf.length?avg/motBuf.length:0;
+  return { moving:!stale&&motPeak>=thr, motion:avg, peak:motPeak };
+}
+export function motionBeatState(){ return { bpm:motUserBPM, last:motLastBeatT, n:motIntervals.length }; }
+export function motionHandHeight(){ return { height:motVolSmooth, present:motListening&&performance.now()-motLastT<450 }; }
+export const getMotionBeatFlash=()=>motBeatFlash;
+export const getUserBPMFromMotion=()=>motUserBPM;
+
 /* ===================== Fingertip trails ===================== */
 const TRAIL_MS=2000, TRAIL_VREF=1.2, TRAIL_LITE_MS=900;
 let trails={}, trailFrame=0;
