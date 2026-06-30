@@ -256,7 +256,7 @@ export function ensureAudio(){
   scoreGain.connect(analyser); analyser.connect(audioCtx.destination);
   noiseBuf=audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
   const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
-  if(isMobileDevice()) MAX_VOICES=Math.min(MAX_VOICES, 8);
+  if(isMobileDevice()){ MAX_VOICES=Math.min(MAX_VOICES, 8); AMP_MIN=Math.min(AMP_MIN, 0.028); }
   return audioCtx;
 }
 export const getAudioCtx=()=>audioCtx;
