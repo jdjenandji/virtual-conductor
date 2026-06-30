@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=72";
+import * as E from "./engine.js?v=73";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -83,7 +83,7 @@ let musicPlaying=false, lastVolSent=-1, hudTick=0, renderTick=0;
 
 /* ===================== boot ===================== */
 const MENU_STATES=new Set(["intro","title","stageselect","conductorselect","instructions"]);
-const SCREENS=["introScreen","titleScreen","stageSelect","conductorSelect","instructions","loadScreen","results"];
+const SCREENS=["introScreen","desktopOnlyScreen","titleScreen","stageSelect","conductorSelect","instructions","loadScreen","results"];
 E.setBeatParams(BEAT_AMP, BEAT_BUF);   // Beat mode tuning
 buildMenus();
 $("playIntroBtn").onclick=playIntro;
@@ -116,20 +116,23 @@ function loadBackdrop(){ back.style.display=""; back.onerror=()=>{ back.style.di
 /* ===================== Menus (title / conductor / stage select) ===================== */
 function showScreen(name){ for(const s of SCREENS){ const el=$(s); if(el) el.style.display=(s===name)?"":"none"; } }
 function isMobileDevice(){ return navigator.userAgentData?.mobile===true || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); }
+function isDesktopPlayable(){ return !isMobileDevice(); }
+function afterIntro(){ if(isDesktopPlayable()) goConductorSelect(); else showDesktopOnly(); }
+function showDesktopOnly(){ state="desktopOnly"; showScreen("desktopOnlyScreen"); }
 function startIntro(){
   state="intro";
   showScreen("introScreen");
-  if(!introVideo){ introDone=true; goConductorSelect(); return; }
+  if(!introVideo){ introDone=true; afterIntro(); return; }
   introDone=false;
   if(playIntroBtn) playIntroBtn.style.display="";
   $("skipIntroBtn").style.display="none";
   introVideo.src=CONFIG.assets.intro; introVideo.currentTime=0; introVideo.muted=false; introVideo.volume=1;
-  introVideo.onended=finishIntro; introVideo.onerror=()=>{ introDone=true; goConductorSelect(); };
+  introVideo.onended=finishIntro; introVideo.onerror=()=>{ introDone=true; afterIntro(); };
   const p=introVideo.play(); if(p && p.then) p.then(()=>{ if(playIntroBtn) playIntroBtn.style.display="none"; $("skipIntroBtn").style.display=""; }).catch(()=>{});
 }
 function playIntro(){
   if(state!=="intro" || !introVideo) return;
-  if(introDone){ goConductorSelect(); return; }
+  if(introDone){ afterIntro(); return; }
   introVideo.muted=false; introVideo.volume=1;
   const p=introVideo.play(); if(p && p.then) p.then(()=>{ if(playIntroBtn) playIntroBtn.style.display="none"; $("skipIntroBtn").style.display=""; }).catch(()=>{});
 }
@@ -138,12 +141,13 @@ function finishIntro(){
   introDone=true;
   if(playIntroBtn) playIntroBtn.style.display="";
   $("skipIntroBtn").style.display="none";
+  if(isMobileDevice()) afterIntro();
 }
 function skipIntro(){
   if(state!=="intro") return;
   if(introVideo) introVideo.pause();
   introDone=true;
-  goConductorSelect();
+  afterIntro();
 }
 
 // hide a broken <img> (mirrors the backdrop onerror), then (re)load src
@@ -213,8 +217,8 @@ function setGameplayCamera(on){ $("stage").classList.toggle("gameplayCamera", !!
   } }
 function goTitle(){ setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="title"; showScreen("titleScreen"); }
 function goStageSelect(){ setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
-function goConductorSelect(){ setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
-function goInstructions(){ state="instructions"; refreshInstructions(); showScreen("instructions"); setCameraPreview(true);
+function goConductorSelect(){ if(!isDesktopPlayable()) return showDesktopOnly(); setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
+function goInstructions(){ if(!isDesktopPlayable()) return showDesktopOnly(); state="instructions"; refreshInstructions(); showScreen("instructions"); setCameraPreview(true);
   muteSong(); if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
   ensureCamera().catch(e=>{ $("instCamera").textContent="CAMERA ERROR: "+e.message; }); }
 function refreshInstructions(){
@@ -248,6 +252,7 @@ function onKey(e){
   if(!MENU_STATES.has(state)) return;
   if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
   if(state==="intro"){ if(e.key==="Escape") skipIntro(); else if(e.key==="Enter"||e.key===" ") playIntro(); return; }
+  if(state==="desktopOnly") return;
   if(state==="title"){ if(e.key==="Enter"||e.key===" ") goConductorSelect(); return; }
   if(state==="stageselect"){
     if(e.key==="ArrowRight"||e.key==="ArrowDown") stepHall(1);
@@ -273,6 +278,7 @@ function onKey(e){
 }
 
 async function beginGame(){
+  if(!isDesktopPlayable()) return showDesktopOnly();
   if(state!=="instructions" && state!=="results") return;
   unlockGameplayAudio();
   setCameraPreview(false);

@@ -123,6 +123,13 @@
   .instBtns button{ font-size:.9vw; padding:.8vw 1.5vw; }
   #instBackBtn{ background:linear-gradient(#37415e,#151b32); }
 
+  /* desktop-only gate (mobile) */
+  #desktopOnlyScreen{ background:rgba(0,0,8,.82); }
+  .desktopOnlyPopup{ width:min(520px,90%); padding:clamp(20px,4vw,36px); display:flex; flex-direction:column; align-items:center; gap:clamp(12px,2.5vw,20px); text-align:center;
+    background:linear-gradient(180deg,#090f24,#050916); border:3px solid #5f73c8; border-radius:6px; box-shadow:0 0 0 3px #05070f, .7vw .7vw 0 rgba(0,0,0,.62); }
+  .desktopOnlyPopup h1{ font-size:clamp(20px,4vw,32px); color:var(--gold); text-shadow:3px 3px #803000,0 0 12px #ff8c00; }
+  .desktopOnlyPopup p{ font-size:clamp(13px,2.5vw,16px); color:#e8efff; line-height:1.6; max-width:36em; }
+
   /* ===== Menu screens (title / conductor select / stage select) ===== */
   #titleScreen{ background:#000 url("assets/title-bg.png") center/cover no-repeat; gap:0.9vw; overflow:hidden; }
   #titleScreen:before{ content:""; position:absolute; inset:-10%; pointer-events:none;
@@ -479,6 +486,15 @@
       <div class="introBtns"><button id="playIntroBtn">START</button><button id="skipIntroBtn">SKIP</button></div>
     </div>
 
+    <!-- desktop only (shown on mobile after intro) -->
+    <div id="desktopOnlyScreen" class="overlay" style="display:none">
+      <div class="desktopOnlyPopup">
+        <h1>DESKTOP ONLY</h1>
+        <p>Virtual Conductor needs a webcam and runs on a desktop or laptop computer.</p>
+        <p>Please open this site on a computer with a camera to play.</p>
+      </div>
+    </div>
+
     <!-- title screen -->
     <div id="titleScreen" class="overlay" style="display:none">
       <img id="titleLogo" alt="" />
@@ -570,6 +586,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=72"></script>
+<script type="module" src="js/game.js?v=73"></script>
 </body>
 </html>
