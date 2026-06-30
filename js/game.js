@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=61";
+import * as E from "./engine.js?v=62";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -51,7 +51,7 @@ const RATE_MIN=0.84, RATE_MAX=1.22; // Beat mode: playbackRate = yourBPM / refBP
 const RATE_EASE=0.05, VOL_EASE=0.12, STOP_RATE=0.6;
 const MATCH_WIN=0.20;               // on-tempo window around 1×
 const JUDGE_WIN=0.06;               // tighter HUD feedback; scoring remains forgiving
-const BEAT_AMP=0.04, BEAT_BUF=3, AUDIO_GRACE_MS=5000;    // beat sensitivity + startup audio grace
+const BEAT_AMP=0.04, BEAT_BUF=3, HAND_MOTION_MIN=0.05;    // beat tempo; hand speed gate for audio
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
   "Inspired!","Exquisite!","Sublime!","Virtuoso!","Masterful!","Flawless!","Transcendent!","Legendary!"];
 const PRAISE_HOLD=3.5, PRAISE_COOLDOWN=7000;   // need 3.5s on-tempo, ≥7s between pop-ups
@@ -263,8 +263,8 @@ async function beginGame(){
   hasMusic=await musicLoad;
   pendingMusicLoad=null;
   console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc);
-  song.pause();
-  if(hasMusic){ song.currentTime=0; }
+  if(hasMusic){ song.currentTime=0; E.setMasterVolume(0); }
+  else song.pause();
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
@@ -296,8 +296,8 @@ function unlockGameplayAudio(){
 function primeMusic(){
   const loaded=tryLoadMusic();
   song.loop=true; song.volume=1; song.preservesPitch=true; song.webkitPreservesPitch=true;
-  try{ E.connectMedia(song); E.setMasterVolume(0); }
-  catch(e){ console.warn("[VC] connectMedia failed:", e.message); }
+  try{ E.connectMedia(song); }catch(e){ console.warn("[VC] connectMedia failed:", e.message); }
+  E.setMasterVolume(0);
   const p=song.play(); if(p && p.catch) p.catch(e=>console.warn("[VC] mobile audio unlock failed:", e.message));
   return loaded;
 }
@@ -321,33 +321,32 @@ function loop(){
   if(state==="countdown" && now>=countdownEnd){
     state="playing"; playStart=now; lastScoreT=now; document.body.classList.add("gameplay");
     E.ensureAudio(); E.resume();
-    curVol=0.55; volTarget=0.55; E.setMasterVolume(curVol);
-    if(hasMusic && song.paused){ song.play().catch(()=>{}); }
+    curVol=0; volTarget=0.8; E.setMasterVolume(0);
   }
 
   if(state==="playing"){
     E.resume();
-    // Beat mode: your beat rate → tempo (yourBPM / refBPM); hand height → volume
+    const motionThr=isMobileDevice()?HAND_MOTION_MIN:E.MOTION_MIN;
+    const {moving:handsMoving}=E.handsAreMoving(results, now, motionThr);
+    // Beat mode: conducting ictus → tempo; hand motion → audio on/off + volume height
     E.detectBeats(results, now);
     const bs=E.beatState();
     const med = bs.bpm ? 60000/bs.bpm : 600;
     const beatTimeout = Math.max(1500, 2.2*med);
-    const inGrace = playStart && (now-playStart)<AUDIO_GRACE_MS;
     const recentBeat = bs.last && (now-bs.last)<beatTimeout;
-    const moving = inGrace || (bs.n>=1 && recentBeat);   // grace: audio starts before first ictus
+    const conducting = bs.n>=1 && recentBeat;
     const targetRate = bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX) : curRate;
-    curRate += ((moving?targetRate:STOP_RATE)-curRate)*RATE_EASE;
-    const hh=E.handHeight(results); if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);  // hands up = louder
-    curVol += ((moving?volTarget:0)-curVol)*VOL_EASE;
-    E.setMasterVolume(curVol);
+    curRate += ((conducting?targetRate:STOP_RATE)-curRate)*RATE_EASE;
+    const hh=E.handHeight(results); if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);
+    curVol += ((handsMoving?volTarget:0)-curVol)*VOL_EASE;
+    E.setMasterVolume(handsMoving?curVol:0);
     if(hasMusic){
       song.playbackRate=E.clamp(curRate,0.25,3);
-      if(moving && song.paused){ E.resume(); song.play().catch(()=>{}); }
-      else if(!moving && curVol<0.04 && !song.paused) song.pause();
+      if(song.paused && handsMoving){ song.play().catch(()=>{}); }
     } else {
-      advanceScore(now, moving);               // synth-score fallback
+      advanceScore(now, handsMoving);
     }
-    scoreTick(dt, moving);
+    scoreTick(dt, conducting);
     if(timeLeft(now)<=0) endGame();
   }
 

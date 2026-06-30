@@ -130,6 +130,15 @@ export function handMotion(results, now){
   motionBuf.push({t:now,v:inst}); while(motionBuf.length && now-motionBuf[0].t>MOTION_WINDOW) motionBuf.shift();
   let sum=0; for(const s of motionBuf) sum+=s.v; return motionBuf.length? sum/motionBuf.length : 0;
 }
+// true when tracked hands are moving enough to start/keep audio (peak or smoothed speed)
+export function handsAreMoving(results, now, threshold){
+  const hh=handHeight(results);
+  if(!hh.present) return { moving:false, motion:0, peak:0 };
+  const motion=handMotion(results, now);
+  const peak=motionBuf.length? Math.max(...motionBuf.map(s=>s.v)) : 0;
+  const thr=threshold!=null? threshold : MOTION_MIN;
+  return { moving:peak>=thr || motion>=thr*0.65, motion, peak };
+}
 
 /* ===================== Fingertip trails ===================== */
 const TRAIL_MS=2000, TRAIL_VREF=1.2;
