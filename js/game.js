@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=62";
+import * as E from "./engine.js?v=63";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -65,7 +65,7 @@ const BUILTIN={ notes:[
 
 /* ---- DOM ---- */
 const video=$("video"), gameCamera=$("gameCamera"), introVideo=$("introVideo"), playIntroBtn=$("playIntroBtn"), field=$("field"), fctx=field.getContext("2d"), preview=$("previewTrails"), pctx=preview.getContext("2d"), back=$("backdrop"), song=$("song");
-const pins=$("pins"), condGrid=$("condGrid");
+const pins=$("pins"), condGrid=$("condGrid"), hallGrid=$("hallGrid");
 let hasMusic=false, levelHist=[], waveFrame=[];
 
 /* ---- state ---- */
@@ -159,6 +159,13 @@ function buildMenus(){
       if(isMobileDevice()) return;
       if(HALLS[i].locked) return;
       if(applySelection()) goInstructions(); }; });
+  if(hallGrid){
+    hallGrid.innerHTML=HALLS.map((h,i)=>
+      `<button class="hallCard${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}"><span class="hthumb"><span class="initials">${h.city[0]}</span><img alt=""><span class="previewLock" aria-hidden="true">LOCKED</span></span><span class="hname">${h.city}</span><span class="hsub">${h.hallName}</span></button>`).join("");
+    hallGrid.querySelectorAll(".hallCard").forEach(card=>{ const i=+card.dataset.i;
+      setImg(card.querySelector("img"), HALLS[i].interior);
+      card.onclick=()=>{ selHall=i; refreshStageSel(); }; });
+  }
   // conductor cards
   condGrid.innerHTML=CONDUCTORS.map((c,i)=>
     `<button class="condCard" data-i="${i}"><span class="cthumb"><span class="initials">${c.name[0]}</span><img alt=""></span><span class="cname">${c.name}</span></button>`).join("");
@@ -170,6 +177,7 @@ function buildMenus(){
 function refreshStageSel(){
   const h=HALLS[selHall];
   pins.querySelectorAll(".pin").forEach((p,i)=>p.classList.toggle("sel", i===selHall));
+  if(hallGrid) hallGrid.querySelectorAll(".hallCard").forEach((c,i)=>c.classList.toggle("sel", i===selHall));
   $("hallPreview").classList.toggle("locked", !!h.locked);
   $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
