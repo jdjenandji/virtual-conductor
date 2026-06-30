@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=70";
+import * as E from "./engine.js?v=71";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -201,6 +201,7 @@ function refreshCondSel(){
   $("csHallName").textContent=h.city+" — "+h.hallName; $("csHallInit").textContent=h.city[0]; setImg($("csHallImg"), h.interior);
 }
 function setCameraPreview(on){ $("stage").classList.toggle("cameraLive", !!on); if(!on) pctx.clearRect(0,0,preview.width,preview.height); }
+function setMobileGameplay(on){ document.body.classList.toggle("mobileGameplay", !!on && isMobileDevice()); }
 function setGameplayCamera(on){ $("stage").classList.toggle("gameplayCamera", !!on);
   if(on && video.srcObject){
     if(gameCamera.srcObject!==video.srcObject) gameCamera.srcObject=video.srcObject;
@@ -210,12 +211,12 @@ function setGameplayCamera(on){ $("stage").classList.toggle("gameplayCamera", !!
     gameCamera.pause();
     if(video.srcObject && state==="instructions") video.play().catch(()=>{});
   } }
-function goTitle(){ setCameraPreview(false); setGameplayCamera(false); state="title"; showScreen("titleScreen"); }
-function goStageSelect(){ setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
-function goConductorSelect(){ setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
+function goTitle(){ setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="title"; showScreen("titleScreen"); }
+function goStageSelect(){ setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="stageselect"; refreshStageSel(); showScreen("stageSelect"); }
+function goConductorSelect(){ setMobileGameplay(false); setCameraPreview(false); setGameplayCamera(false); state="conductorselect"; refreshCondSel(); showScreen("conductorSelect"); }
 function goInstructions(){ state="instructions"; refreshInstructions(); showScreen("instructions"); setCameraPreview(true);
   muteSong(); if(!pendingMusicLoad) pendingMusicLoad=preloadMusic();
-  ensureCamera().then(ensureTracking).catch(e=>{ $("instCamera").textContent="CAMERA ERROR: "+e.message; }); }
+  ensureCamera().catch(e=>{ $("instCamera").textContent="CAMERA ERROR: "+e.message; }); }
 function refreshInstructions(){
   $("instCamera").textContent="CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW";
 }
@@ -296,7 +297,7 @@ async function beginGame(){
   E.resetBeats(); E.resetMotion(); E.resetDetectThrottle();
   musicPlaying=false; lastVolSent=-1; curRate=1;
   setStatus(""); showScreen(null);
-  setGameplayCamera(true);
+  setGameplayCamera(true); setMobileGameplay(true);
   state="countdown"; countdownEnd=performance.now()+3000;
 }
 async function loadPiece(){
@@ -347,10 +348,12 @@ function loop(){
   const now=performance.now();
   const dt=lastFrameT? Math.min(0.1,(now-lastFrameT)/1000) : 0; lastFrameT=now;
   const mob=isMobileDevice();
-  if(MENU_STATES.has(state)){ muteSong(); if(!mob || ++renderTick%2===0) fctx.clearRect(0,0,field.width,field.height);
+  if(MENU_STATES.has(state)){ muteSong(); setMobileGameplay(false);
+    if(!mob || ++renderTick%2===0) fctx.clearRect(0,0,field.width,field.height);
     if(state==="instructions") drawInstructionPreview();
     document.body.classList.remove("gameplay"); return; }
-  const results=E.detect(trackingVideo(), now, detectInterval());
+  let results=null;
+  if(state==="playing") results=E.detect(trackingVideo(), now, detectInterval());
 
   if(state==="loading" || state==="countdown"){
     if(hasMusic && !song.paused){ song.pause(); musicPlaying=false; }
@@ -399,8 +402,8 @@ function loop(){
     if(timeLeft(now)<=0) endGame();
   }
 
-  if(!mob || state!=="playing" || ++renderTick%2===0) drawField(now);
-  if(++hudTick&1 || !mob) updateHud(now);
+  if(!mob && (state!=="playing" || ++renderTick%2===0)) drawField(now);
+  if(!mob || ++hudTick%3===0) updateHud(now);
 }
 function timeLeft(now){ return state==="playing" ? Math.max(0, CONFIG.gameSeconds-(now-playStart)/1000) : CONFIG.gameSeconds; }
 
@@ -448,7 +451,7 @@ function endGame(){
   if(hasMusic && !song.paused) song.pause();
   muteSong(); curRate=1; musicPlaying=false; lastVolSent=-1;
   setCameraPreview(false);
-  setGameplayCamera(false);
+  setGameplayCamera(false); setMobileGameplay(false);
   document.body.classList.remove("gameplay");
   state="results";
   if(score>hi){ hi=score; localStorage.setItem("vc.hi", String(hi)); }

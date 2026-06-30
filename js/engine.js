@@ -27,17 +27,18 @@ export let HAND_CONNECTIONS=[];
 const isIOS = ()=> /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 const isMobileUA = ()=> isIOS() || /Android|IEMobile|Opera Mini/i.test(navigator.userAgent);
 export const isIOSDevice = isIOS;
-export const DETECT_INTERVAL_MS = isIOS() ? 80 : 48; // ~12fps iOS, ~20fps other mobile
+export const DETECT_INTERVAL_MS = isIOS() ? 120 : 48; // ~8fps iOS, ~20fps other mobile
 
 export async function initTracking(){
   const vision=await FilesetResolver.forVisionTasks(WASM_URL);
   const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error("init timed out")),ms))]);
-  const delegates=isIOS()?["CPU"]:["GPU","CPU"];
+  const delegates=["GPU","CPU"];
+  const numHands=isIOS()?1:2;
   for(const delegate of delegates){
     try{
       const create=HandLandmarker.createFromOptions(vision,{
         baseOptions:{ modelAssetPath:MODEL_URL, delegate },
-        runningMode:"VIDEO", numHands:2 });
+        runningMode:"VIDEO", numHands });
       handLandmarker=await (delegate==="GPU"?withTimeout(create,12000):create);
       HAND_CONNECTIONS=HandLandmarker.HAND_CONNECTIONS;
       return delegate;
@@ -46,10 +47,10 @@ export async function initTracking(){
 }
 export async function startCamera(video){
   const mob=isMobileUA();
-  const width=isIOS()?384:mob?480:1280;
-  const height=isIOS()?288:mob?360:720;
-  const videoOpts={ width:{ideal:width}, height:{ideal:height} };
-  if(mob) videoOpts.frameRate={ ideal:15, max:24 };
+  const width=isIOS()?320:mob?480:1280;
+  const height=isIOS()?240:mob?360:720;
+  const videoOpts={ width:{ideal:width,max:width}, height:{ideal:height,max:height}, facingMode:"user" };
+  if(mob) videoOpts.frameRate={ ideal:12, max:15 };
   const stream=await navigator.mediaDevices.getUserMedia({ video:videoOpts, audio:false });
   video.srcObject=stream; await video.play();
 }
@@ -218,8 +219,8 @@ export function ensureAudio(){
   }
   audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   scoreGain=audioCtx.createGain(); scoreGain.gain.value=0.8;
-  analyser=audioCtx.createAnalyser(); analyser.fftSize=isMobileDevice()?512:1024;
-  scoreGain.connect(analyser); analyser.connect(audioCtx.destination);
+  if(isMobileDevice()) scoreGain.connect(audioCtx.destination);
+  else{ analyser=audioCtx.createAnalyser(); analyser.fftSize=1024; scoreGain.connect(analyser); analyser.connect(audioCtx.destination); }
   noiseBuf=audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
   const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
   if(isMobileDevice()){ MAX_VOICES=Math.min(MAX_VOICES, 6); AMP_MIN=Math.min(AMP_MIN, 0.028); }

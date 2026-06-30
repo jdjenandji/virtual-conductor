@@ -18,8 +18,11 @@
   #backdrop,#field{ position:absolute; inset:0; width:100%; height:100%; }
   #backdrop{ object-fit:cover; image-rendering:pixelated; }
   #gameCamera{ display:none; position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
-    transform:scaleX(-1); opacity:.1; z-index:1; pointer-events:none; }
+    transform:scaleX(-1); opacity:.12; z-index:1; pointer-events:none; }
   #stage.gameplayCamera #gameCamera{ display:block; }
+  body.mobileGameplay #backdrop{ display:none; }
+  body.mobileGameplay #field{ opacity:0; pointer-events:none; }
+  body.mobileGameplay #gameCamera{ opacity:.5; }
   #field{ z-index:2; transform:translateZ(0); }
   #video{ display:none; width:100%; aspect-ratio:4/3;
     object-fit:cover; transform:scaleX(-1); background:#000; border:3px solid #fff; border-radius:4px;
@@ -567,6 +570,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=70"></script>
+<script type="module" src="js/game.js?v=71"></script>
 </body>
 </html>
