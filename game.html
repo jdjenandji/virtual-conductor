@@ -247,6 +247,10 @@
     #titleScreen .sub{ font-size:clamp(11px,3vw,16px); letter-spacing:clamp(1px,0.4vw,3px); }
     #titleScreen .titleCredits{ font-size:clamp(8px,1.8vw,11px); bottom:10%; letter-spacing:clamp(1px,0.2vw,2px); }
     #titleScreen button{ font-size:clamp(11px,2.5vw,14px); bottom:5%; }
+
+    /* Intro + camera preview: fit width, letterbox (no crop) */
+    #introVideo{ object-fit:contain; object-position:center; }
+    #video{ object-fit:contain; }
   }
   
   /* Very small screens */
@@ -586,6 +590,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=73"></script>
+<script type="module" src="js/game.js?v=74"></script>
 </body>
 </html>
