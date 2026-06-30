@@ -27,7 +27,7 @@ export let HAND_CONNECTIONS=[];
 const isIOS = ()=> /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 const isMobileUA = ()=> isIOS() || /Android|IEMobile|Opera Mini/i.test(navigator.userAgent);
 export const isIOSDevice = isIOS;
-export const DETECT_INTERVAL_MS = isIOS() ? 120 : 48; // ~8fps iOS, ~20fps other mobile
+export const DETECT_INTERVAL_MS = isIOS() ? 200 : 48; // ~5fps iOS, ~20fps other mobile
 
 export async function initTracking(){
   const vision=await FilesetResolver.forVisionTasks(WASM_URL);

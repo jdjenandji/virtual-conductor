@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=71";
+import * as E from "./engine.js?v=72";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
