@@ -311,22 +311,20 @@
       repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 4px); opacity:.55; }
   #stageSelect .menuTitle{ top:2%; left:31%; width:38%; padding:.45vw 0; background:transparent;
     font-size:2.15vw; color:#ffc66a; text-shadow:2px 2px #7b0000,0 0 8px #ff2400; letter-spacing:.18vw; white-space:nowrap; }
-  #hallPreview{ position:absolute; left:3.4%; top:10%; bottom:1.5%; width:28%; z-index:5;
-    display:flex; flex-direction:column; gap:3.35vw; align-items:stretch; text-align:left;
+  #hallPreview{ position:absolute; left:2.5%; top:10%; bottom:1.5%; width:38%; z-index:5;
+    display:flex; flex-direction:column; gap:1.2vw; align-items:stretch; text-align:left;
     padding:0; background:none; border:0; border-radius:0; box-shadow:none; pointer-events:none; }
-  .thumb{ position:relative; flex:0 0 auto; width:100%; aspect-ratio:16/10;
+  .thumb{ position:relative; flex:1 1 auto; width:100%; min-height:0; aspect-ratio:16/10;
     border:0; background:#05070f; overflow:hidden; box-shadow:0 0 0 2px #050a2e; }
   .thumb > *{ position:absolute; inset:0; width:100%; height:100%; }
-  .thumb .initials{ font-size:3vw; }
+  .thumb .initials{ font-size:3.6vw; }
   .thumb img{ object-fit:cover; image-rendering:pixelated; }
   .previewLock{ position:absolute; inset:0; display:none; align-items:center; justify-content:center;
     background:rgba(0,0,0,.34); color:#ffe66b; font-size:3.25vw; letter-spacing:.18vw; text-shadow:3px 3px #542600,0 0 14px #ff9818; z-index:3; }
-  #hallPreview.locked .previewLock{ display:flex; }
-  #hallPreview.locked .thumb img{ filter:grayscale(.25) brightness(.62); }
-  .hpInfo{ order:-1; flex:0 0 auto; padding:0 0 0 1.1vw; text-shadow:2px 2px #000; }
-  #hpCity{ font-size:1.6vw; color:#ffe66b; text-shadow:2px 2px #542600,0 0 7px #ff9818; }
-  #hpHall{ font-size:0.94vw; color:#fff; line-height:1.55; margin-top:1vw; text-transform:uppercase; }
-  #hpCountry{ font-size:0.82vw; color:#fff; margin-top:1.08vw; }
+  .hpInfo{ order:-1; flex:0 0 auto; padding:0 0 0 .4vw; text-shadow:2px 2px #000; }
+  #hpCity{ font-size:1.85vw; color:#ffe66b; text-shadow:2px 2px #542600,0 0 7px #ff9818; }
+  #hpHall{ font-size:1.05vw; color:#fff; line-height:1.55; margin-top:.65vw; text-transform:uppercase; }
+  #hpCountry{ font-size:0.92vw; color:#fff; margin-top:.75vw; }
 
   /* conductor select: bio panel + selected portrait + portrait grid */
   #conductorSelect{ background:linear-gradient(180deg,#080066 0%,#0b0878 52%,#07004d 100%); }
@@ -362,16 +360,17 @@
   #conductorSelect .hints{ right:4%; bottom:2.2%; color:#fff; font-size:.58vw; }
 
   /* stage select: hall thumbnail grid */
-  #hallGrid{ position:absolute; left:38%; top:20%; width:60%; height:65%; z-index:5; padding:3.3vw 3.8vw 2vw;
+  #hallGrid{ position:absolute; left:42%; top:20%; width:55%; height:65%; z-index:5; padding:3.3vw 2.8vw 2vw;
     display:grid; grid-template-columns:repeat(3,1fr); gap:.55vw; background:transparent; box-shadow:none; }
-  .hallCard{ position:relative; display:flex; flex-direction:column; padding:0; overflow:hidden;
+  .hallCard{ position:relative; display:flex; flex-direction:column; padding:0; overflow:hidden; text-align:center;
     background:#080b18; border:3px solid #6676b8; border-radius:0; box-shadow:3px 3px #000; }
   .hthumb{ position:relative; width:100%; aspect-ratio:16/10; background:#080b18; }
   .hthumb > *{ position:absolute; inset:0; width:100%; height:100%; }
   .hthumb .initials{ font-size:2.6vw; }
   .hthumb img{ object-fit:cover; image-rendering:pixelated; }
-  .hallCard .hname{ font-size:0.78vw; color:#fff; text-align:center; padding:0.28vw 0.1vw; background:#070a16; text-shadow:1px 1px #000; }
-  .hallCard .hsub{ font-size:0.58vw; color:#9fb0ff; text-align:center; padding:0 0.1vw 0.28vw; line-height:1.35; background:#070a16; }
+  .hallCard .hlabel{ display:block; width:100%; padding:.32vw .45vw .36vw; background:#070a16; text-align:center; }
+  .hallCard .hname{ display:block; font-size:0.78vw; color:#fff; text-align:center; padding:0; background:transparent; text-shadow:1px 1px #000; }
+  .hallCard .hsub{ display:block; font-size:0.58vw; color:#9fb0ff; text-align:center; padding:.12vw 0 0; line-height:1.35; background:transparent; }
   .hallCard:hover{ border-color:#7d8fd6; }
   .hallCard.sel{ border-color:#39dfff; box-shadow:0 0 0 2px #39dfff,0 0 14px #39dfff; }
   .hallCard.sel .hname{ color:var(--gold); }
@@ -396,9 +395,9 @@
       padding:0 0 clamp(8px,2vw,12px); grid-template-columns:repeat(2,1fr); gap:clamp(8px,2vw,10px); }
     .hallCard{ border-width:2px; min-height:44px; }
     .hthumb .initials{ font-size:clamp(18px,4.5vw,28px); }
-    .hallCard .hname{ font-size:clamp(9px,2vw,12px); padding:clamp(4px,1vw,6px) clamp(2px,0.5vw,4px); }
-    .hallCard .hsub{ display:block; font-size:clamp(7px,1.8vw,9px); color:#9fb0ff; text-align:center;
-      padding:0 clamp(2px,0.5vw,4px) clamp(4px,1vw,6px); line-height:1.35; background:#070a16; }
+    .hallCard .hlabel{ padding:clamp(4px,1vw,6px) clamp(4px,1vw,6px); }
+    .hallCard .hname{ font-size:clamp(9px,2vw,12px); }
+    .hallCard .hsub{ font-size:clamp(7px,1.8vw,9px); padding-top:clamp(2px,0.5vw,4px); }
     .hallCard .hthumb .previewLock{ font-size:clamp(9px,2.2vw,11px); }
     #stageSelect .hints, #conductorSelect .hints{ display:none; }
     .mobileMenuBar{ display:flex; position:fixed; left:0; right:0; bottom:0; z-index:20; gap:clamp(8px,2vw,12px);
@@ -499,7 +498,7 @@
       <h1 class="menuTitle">STAGE SELECT</h1>
       <div id="hallGrid"></div>
       <div id="hallPreview">
-        <span class="thumb"><span id="hpInit" class="initials"></span><img id="hpInterior" alt="" /><span class="previewLock" aria-hidden="true">LOCKED</span></span>
+        <span class="thumb"><span id="hpInit" class="initials"></span><img id="hpInterior" alt="" /></span>
         <div class="hpInfo">
           <div id="hpCity"><span id="hpCityName"></span></div>
           <div id="hpHall"></div>
@@ -574,6 +573,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=75"></script>
+<script type="module" src="js/game.js?v=76"></script>
 </body>
 </html>
