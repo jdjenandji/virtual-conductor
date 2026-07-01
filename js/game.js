@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=75";
+import * as E from "./engine.js?v=76";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -163,7 +163,7 @@ function buildMenus(){
           tl.onerror=()=>{ tl.style.display="none"; }; tl.src="assets/title.png"; }
   if(hallGrid){
     hallGrid.innerHTML=HALLS.map((h,i)=>
-      `<button class="hallCard${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}"><span class="hthumb"><span class="initials">${h.city[0]}</span><img alt=""><span class="previewLock" aria-hidden="true">LOCKED</span></span><span class="hname">${h.city}</span><span class="hsub">${h.hallName}</span></button>`).join("");
+      `<button class="hallCard${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}"><span class="hthumb"><span class="initials">${h.city[0]}</span><img alt=""><span class="previewLock" aria-hidden="true">LOCKED</span></span><span class="hlabel"><span class="hname">${h.city}</span><span class="hsub">${h.hallName}</span></span></button>`).join("");
     hallGrid.querySelectorAll(".hallCard").forEach(card=>{ const i=+card.dataset.i;
       setImg(card.querySelector("img"), HALLS[i].interior);
       card.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
@@ -183,7 +183,6 @@ function buildMenus(){
 function refreshStageSel(){
   const h=HALLS[selHall];
   if(hallGrid) hallGrid.querySelectorAll(".hallCard").forEach((c,i)=>c.classList.toggle("sel", i===selHall));
-  $("hallPreview").classList.toggle("locked", !!h.locked);
   $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
   const selBtn=$("stageSelectBtn");
