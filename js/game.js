@@ -3,7 +3,7 @@
    Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
    hand height → volume. Scored on holding the natural tempo (1×).
    =================================================================== */
-import * as E from "./engine.js?v=76";
+import * as E from "./engine.js?v=77";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -79,7 +79,7 @@ let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
 let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
-let musicPlaying=false, lastVolSent=-1, hudTick=0, renderTick=0;
+let musicPlaying=false, lastVolSent=-1, hudTick=0, renderTick=0, lastResults=null;
 
 /* ===================== boot ===================== */
 const MENU_STATES=new Set(["intro","title","stageselect","conductorselect","instructions"]);
@@ -302,7 +302,7 @@ async function beginGame(){
   score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
-  E.resetBeats(); E.resetMotion(); E.resetDetectThrottle();
+  E.resetBeats(); E.resetMotion(); E.resetDetectThrottle(); E.resetTrails();
   musicPlaying=false; lastVolSent=-1; curRate=1;
   setStatus(""); showScreen(null);
   setGameplayCamera(true); setMobileGameplay(true);
@@ -361,7 +361,8 @@ function loop(){
     if(state==="instructions") drawInstructionPreview();
     document.body.classList.remove("gameplay"); return; }
   let results=null;
-  if(state==="playing") results=E.detect(trackingVideo(), now, detectInterval());
+  if(state==="playing"){ results=E.detect(trackingVideo(), now, detectInterval()); lastResults=results; }
+  if(state==="playing") E.updateTrails(results, now);
 
   if(state==="loading" || state==="countdown"){
     if(hasMusic && !song.paused){ song.pause(); musicPlaying=false; }
@@ -478,6 +479,20 @@ function drawField(now){
   fctx.clearRect(0,0,W,H);
   if(lite) drawGridLite(W,H);
   else { drawGrid(W,H); drawHighway(W,H); }
+  if(state==="playing"){ E.drawTrails(fctx, field, now); drawFingertipGlow(W); }
+}
+function drawFingertipGlow(W){
+  const res=lastResults;
+  if(!res?.landmarks?.length) return;
+  res.landmarks.forEach(lm=>{
+    const tip=lm[8]; if(!tip) return;
+    const x=tip.x*field.width, y=tip.y*field.height;
+    const g=fctx.createRadialGradient(x,y,0,x,y,W/40);
+    g.addColorStop(0,"rgba(255,255,200,0.95)"); g.addColorStop(0.3,"rgba(255,160,0,0.6)"); g.addColorStop(1,"rgba(255,100,0,0)");
+    fctx.save(); fctx.globalCompositeOperation="lighter";
+    fctx.fillStyle=g; fctx.beginPath(); fctx.arc(x,y,W/40,0,Math.PI*2); fctx.fill();
+    fctx.restore();
+  });
 }
 function drawGridLite(W,H){
   const vpx=W/2, top=H*0.34, bot=H*0.94;

@@ -154,10 +154,65 @@ export function handsAreMoving(results, now, threshold){
   return { moving:motionPeak>=thr, motion, peak:motionPeak };
 }
 
-/* ===================== Trails (disabled in game — stubs for API compat) ===================== */
-export function resetTrails(){}
-export function updateTrails(){}
-export function drawTrails(){}
+/* ===================== Fingertip trails ===================== */
+const TRAIL_MS=2000, TRAIL_VREF=1.2;
+let trails={};
+export function resetTrails(){ trails={}; }
+function catmullResample(pts,perSeg){
+  if(pts.length<3) return pts.map(p=>({...p}));
+  const out=[];
+  for(let i=0;i<pts.length-1;i++){
+    const p0=pts[i-1]||pts[i],p1=pts[i],p2=pts[i+1],p3=pts[i+2]||pts[i+1];
+    for(let j=0;j<perSeg;j++){
+      const t=j/perSeg,t2=t*t,t3=t2*t;
+      out.push({x:0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+                y:0.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3),
+                t:p1.t+(p2.t-p1.t)*t,v:p1.v+(p2.v-p1.v)*t});
+    }
+  }
+  out.push({...pts[pts.length-1]}); return out;
+}
+const lerpColor=(a,b,t)=>[a[0]+(b[0]-a[0])*t|0,a[1]+(b[1]-a[1])*t|0,a[2]+(b[2]-a[2])*t|0];
+export function updateTrails(results, now){
+  if(results?.landmarks){
+    results.landmarks.forEach((lm,i)=>{
+      const label=results.handednesses?.[i]?.[0]?.categoryName||("H"+i);
+      const tip=lm[INDEX_TIP];
+      let tr=trails[label]; if(!tr){ tr=[]; trails[label]=tr; }
+      const last=tr[tr.length-1];
+      const sx=last?last.x*0.35+tip.x*0.65:tip.x, sy=last?last.y*0.35+tip.y*0.65:tip.y;
+      let v=0; if(last){const dt=(now-last.t)/1000;if(dt>0)v=Math.hypot(sx-last.x,sy-last.y)/dt;}
+      tr.push({x:sx,y:sy,t:now,v});
+    });
+  }
+  for(const k in trails){const tr=trails[k];while(tr.length&&now-tr[0].t>TRAIL_MS)tr.shift();if(tr.length===0)delete trails[k];}
+}
+export function drawTrails(ctx, canvas, now){
+  const W=canvas.width,H=canvas.height;
+  ctx.save(); ctx.globalCompositeOperation="lighter"; ctx.lineCap="round"; ctx.lineJoin="round";
+  for(const k in trails){
+    const raw=trails[k]; if(raw.length<3) continue;
+    const pts=catmullResample(raw,5),N=pts.length;
+    const passes=[{wm:5.0,am:0.12},{wm:2.5,am:0.28},{wm:1.0,am:1.0}];
+    for(const ps of passes){
+      for(let i=1;i<N;i++){
+        const p=pts[i],q=pts[i-1];
+        const ageFrac=clamp((now-p.t)/TRAIL_MS,0,1),fade=1-ageFrac; if(fade<=0.01) continue;
+        const velN=clamp(p.v/TRAIL_VREF,0,1),f=i/(N-1),endTaper=Math.sin(Math.PI*f);
+        const w=(W/300)*(0.5+1.6*velN)*fade*(0.35+0.65*endTaper)*ps.wm; if(w<0.15) continue;
+        const c=lerpColor([255,140,0],[255,208,128],velN);
+        ctx.strokeStyle=`rgba(${c[0]},${c[1]},${c[2]},${ps.am*fade})`; ctx.lineWidth=w;
+        ctx.beginPath(); ctx.moveTo(q.x*W,q.y*H); ctx.lineTo(p.x*W,p.y*H); ctx.stroke();
+      }
+    }
+    const tip=raw[raw.length-1],velN=clamp(tip.v/TRAIL_VREF,0,1);
+    const r=(W/90)*(0.5+0.9*velN),gx=tip.x*W,gy=tip.y*H;
+    const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
+    grad.addColorStop(0,"rgba(255,224,160,0.9)"); grad.addColorStop(0.4,"rgba(255,140,0,0.45)"); grad.addColorStop(1,"rgba(255,140,0,0)");
+    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(gx,gy,r,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
 
 /* ===================== MIDI parsing ===================== */
 function closeNote(onmap,ch,note,tick,notes,ppq){
