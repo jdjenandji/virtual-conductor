@@ -134,17 +134,19 @@
   #instructions:before{ content:""; position:absolute; inset:0; pointer-events:none;
     background:repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 4px); }
   #instructions > *{ position:relative; z-index:1; }
-  .instPopup{ width:50%; padding:1.6vw 2vw 1.5vw; display:flex; flex-direction:column; align-items:center; gap:.78vw;
-    background:linear-gradient(180deg,#090f24,#050916); border:3px solid #5f73c8; border-radius:6px; box-shadow:0 0 0 3px #05070f, .7vw .7vw 0 rgba(0,0,0,.62); }
-  #instructions h1{ font-size:2vw; }
-  .instGrid{ display:flex; flex-direction:column; gap:.55vw; width:100%; text-align:left; }
-  .instCard{ display:grid; grid-template-columns:8.8vw 1fr; align-items:center; gap:.75vw;
-    padding:.75vw .9vw; background:#0d1430; border:2px solid #33417f; box-shadow:3px 3px #000; }
-  .instCard h2{ font-size:.8vw; color:var(--gold); line-height:1.3; text-shadow:2px 2px #803000; }
-  .instCard p{ font-size:.62vw; line-height:1.55; color:#e8efff; text-shadow:1px 1px #000; }
-  .instCamera{ width:100%; padding:.75vw 1vw; background:#050916; border:2px solid #2a3566; color:#ffe680; font-size:.68vw; line-height:1.55; text-align:center; }
-  .instBtns{ display:flex; gap:1.2vw; margin-top:.2vw; }
-  .instBtns button{ font-size:.9vw; padding:.8vw 1.5vw; }
+  /* --u = 1% of the stage width: keeps the popup proportional (and fitting) when the window is wider than 16:10 */
+  #instructions{ --u:min(1vw,1.6vh); }
+  .instPopup{ width:50%; max-height:98%; box-sizing:border-box; padding:calc(1.4*var(--u)) calc(2*var(--u)) calc(1.3*var(--u)); display:flex; flex-direction:column; align-items:center; gap:calc(.78*var(--u));
+    background:linear-gradient(180deg,#090f24,#050916); border:3px solid #5f73c8; border-radius:6px; box-shadow:0 0 0 3px #05070f, calc(.7*var(--u)) calc(.7*var(--u)) 0 rgba(0,0,0,.62); }
+  #instructions h1{ font-size:calc(2*var(--u)); }
+  .instGrid{ display:grid; grid-template-columns:repeat(3,1fr); gap:calc(.55*var(--u)); width:100%; text-align:left; }
+  .instCard{ display:grid; grid-template-columns:1fr; align-content:start; gap:calc(.5*var(--u));
+    padding:calc(.75*var(--u)) calc(.9*var(--u)); background:#0d1430; border:2px solid #33417f; box-shadow:3px 3px #000; }
+  .instCard h2{ font-size:calc(.8*var(--u)); color:var(--gold); line-height:1.3; text-shadow:2px 2px #803000; }
+  .instCard p{ font-size:calc(.62*var(--u)); line-height:1.55; color:#e8efff; text-shadow:1px 1px #000; }
+  .instCamera{ width:100%; padding:calc(.75*var(--u)) calc(1*var(--u)); background:#050916; border:2px solid #2a3566; color:#ffe680; font-size:calc(.68*var(--u)); line-height:1.55; text-align:center; }
+  .instBtns{ display:flex; gap:calc(1.2*var(--u)); margin-top:calc(.2*var(--u)); }
+  .instBtns button{ font-size:calc(.9*var(--u)); padding:calc(.8*var(--u)) calc(1.5*var(--u)); }
   #instBackBtn{ background:linear-gradient(#37415e,#151b32); }
 
   /* desktop-only gate (mobile) */
@@ -256,7 +258,8 @@
     /* Instructions */
     .instPopup{ width:90%; padding:clamp(12px,3vw,20px); }
     #instructions h1{ font-size:clamp(16px,4vw,24px); }
-    .instGrid{ gap:clamp(6px,1.5vw,10px); }
+    .instGrid{ grid-template-columns:1fr; gap:clamp(6px,1.5vw,10px); }
+    .instPreview{ width:100%; }
     .instCard{ grid-template-columns:1fr; gap:clamp(6px,1.5vw,10px); padding:clamp(8px,2vw,12px); }
     .instCard h2{ font-size:clamp(10px,2.2vw,13px); }
     .instCard p{ font-size:clamp(9px,2vw,11px); }
@@ -583,6 +586,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=80"></script>
+<script type="module" src="js/game.js?v=81"></script>
 </body>
 </html>
