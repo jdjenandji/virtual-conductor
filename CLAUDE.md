@@ -122,13 +122,13 @@ sections (`/* ===== Section ===== */`) — search for these banners to navigate:
   trails, MIDI parsing, and a small Web Audio synth with an `AnalyserNode`.
 - `js/game.js` — the gameplay screen: beat rate → tempo, hand height →
   volume. Scored on holding the hall's tempo chart (`HALLS[].chart`: looped
-  `[beats, rate × CONFIG.bpm, dynamic]` sections), per-beat timing against the
-  highway markers, and the dynamics zone; the KO bar ends the round at 0. Rank
+  `[beats, rate × CONFIG.bpm, dynamic]` sections), per-beat timing (each
+  down-stroke vs one target interval after the last), and the dynamics zone; the KO bar ends the round at 0. Rank
   B+ unlocks the next hall; bests live in `localStorage` `vc.progress.v1`. Prefers
   a dropped `assets/music.mp3` ("Recording mode", time-stretched via
   `playbackRate`); falls back to a MIDI/synth score, then a built-in Ode to Joy.
-- **Cache-busting**: `game.js` imports `engine.js?v=81` and `game.html` loads
-  `game.js?v=81`. When you edit these files, **bump the `?v=` query string in
+- **Cache-busting**: `game.js` imports `engine.js?v=82` and `game.html` loads
+  `game.js?v=82`. When you edit these files, **bump the `?v=` query string in
   both** so browsers don't serve stale modules.
 - **Menus**: `game.html` opens on a Title → Stage Select (world map) → Conductor
   Select flow before gameplay; the roster lives in the `HALLS` / `CONDUCTORS`

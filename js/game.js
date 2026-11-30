@@ -2,10 +2,10 @@
    game.js — Virtual Conductor: gameplay screen.
    Your conducting beat rate → music tempo (yourBPM/refBPM), hand height → volume.
    Scored on three things: holding the hall's charted tempo (it changes by section),
-   landing each down-stroke on the beat markers, and matching the dynamics zone.
+   keeping each down-stroke evenly spaced at that tempo, and matching the dynamics zone.
    The KO bar ends the concert at 0; rank B or better unlocks the next hall.
    =================================================================== */
-import * as E from "./engine.js?v=81";
+import * as E from "./engine.js?v=82";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -24,19 +24,20 @@ const $ = id => document.getElementById(id);
 // bpm = beat rate of the hall's own recording (assets/halls/<id>.mp3, credits in assets/halls/CREDITS.md).
 // chart = looped sections of [beats, target rate (× CONFIG.bpm), dynamic p|mf|f];
 // win scales every judging window (smaller = stricter). Halls unlock in order (see hallLocked).
-const C=(...s)=>s.map(([beats,rate,dyn])=>({beats,rate,dyn}));
+const TEMPO_SWING=0.5;   // scales every chart tempo change (1 = as written, 0 = constant tempo)
+const C=(...s)=>s.map(([beats,rate,dyn])=>({beats,rate:+(1+(rate-1)*TEMPO_SWING).toFixed(3),dyn}));
 const HALLS = [
-  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png", bpm:120, win:1.2,
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png", bpm:120, win:1.8,
     chart:C([32,1,"mf"],[16,1,"f"],[16,.92,"p"],[16,1,"mf"],[16,1.08,"f"],[16,1,"p"]) },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", backdrop:"assets/halls/berlin.png", bpm:115, title:"Beethoven — Eroica Symphony, Scherzo", win:1.1,
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", backdrop:"assets/halls/berlin.png", bpm:115, title:"Beethoven — Eroica Symphony, Scherzo", win:1.7,
     chart:C([16,1,"mf"],[16,1.1,"f"],[16,.9,"p"],[16,1,"mf"],[8,1.12,"f"],[8,.94,"p"]) },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   backdrop:"assets/halls/newyork.png", bpm:123, title:"Sousa — The Stars and Stripes Forever", win:1,
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   backdrop:"assets/halls/newyork.png", bpm:123, title:"Sousa — The Stars and Stripes Forever", win:1.6,
     chart:C([16,1,"f"],[12,1.12,"f"],[12,.88,"p"],[8,1.05,"mf"],[8,1.15,"f"],[12,.92,"p"],[8,1,"mf"]) },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", backdrop:"assets/halls/montreal.png", bpm:132, title:"Bizet — Carmen, Prelude", win:.95,
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", backdrop:"assets/halls/montreal.png", bpm:132, title:"Bizet — Carmen, Prelude", win:1.5,
     chart:C([16,1,"p"],[8,1.08,"mf"],[8,1.16,"f"],[12,.9,"p"],[8,1.1,"f"],[8,.86,"p"],[12,1,"mf"]) },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  backdrop:"assets/halls/lahti.png", bpm:136, title:"Grieg — Peer Gynt, Anitra's Dance", win:.9,
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  backdrop:"assets/halls/lahti.png", bpm:136, title:"Grieg — Peer Gynt, Anitra's Dance", win:1.4,
     chart:C([16,.94,"p"],[8,.86,"p"],[8,1.04,"mf"],[8,1.18,"f"],[8,.9,"mf"],[8,1.12,"f"],[8,.84,"p"]) },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    backdrop:"assets/halls/tokyo.png", bpm:75, title:"Mozart — The Marriage of Figaro, Overture", win:.85,
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    backdrop:"assets/halls/tokyo.png", bpm:75, title:"Mozart — The Marriage of Figaro, Overture", win:1.3,
     chart:C([12,1.06,"f"],[8,1.2,"f"],[8,.9,"p"],[6,1.14,"mf"],[6,.84,"p"],[8,1.18,"f"],[8,.96,"mf"]) },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
@@ -75,13 +76,13 @@ const hallLocked=i=>i>0 && rankIdx(hallBest(HALLS[i-1]).rank)<rankIdx(UNLOCK_RAN
 const RATE_MIN=0.7, RATE_MAX=1.4;                // wide enough that both dragging and rushing can leave the window
 const RATE_EASE=0.15, VOL_ATTACK=0.4, VOL_RELEASE=0.35;
 const RATE_CHG_MIN=0.012, VOL_CHG_MIN=0.02;
-const MATCH_WIN=0.18, JUDGE_WIN=0.09;            // |rate−target|: scoring window / "ON TEMPO" window (× hall win)
-const PERFECT_WIN=0.16, GOOD_WIN=0.30;           // per-beat timing error as a fraction of the beat (× hall win)
+const MATCH_WIN=0.25, JUDGE_WIN=0.14;            // |rate−target|: scoring window / "ON TEMPO" window (× hall win)
+const PERFECT_WIN=0.22, GOOD_WIN=0.42;           // per-beat timing error as a fraction of the beat (× hall win)
 const RAMP_BEATS=2, SETTLE_BEATS=8, EASE_WIN=2;   // tempo change: ramp length, then windows stay widened while you settle
-const LOOK_MS=2600, HIT_F=0.88;                  // beat markers: lookahead, hit-line position down the highway
+const CUE_BEATS=4;                               // tempo-change cue shows this many beats before and after a change
 const GRACE_S=6, FEVER_KO=95, FEVER_MULT=1.5;    // no judging before your first beat (max 6s); full KO bar = score bonus
-const DYN={ p:[0.2,0.58], mf:[0.35,0.85], f:[0.62,1] };   // target volume band per dynamic
-const RANK_MIN=[["S",85],["A",70],["B",52],["C",35]];
+const DYN={ p:[0.2,0.68], mf:[0.3,0.9], f:[0.52,1] };     // target volume band per dynamic
+const RANK_MIN=[["S",75],["A",58],["B",40],["C",25]];
 const BEAT_AMP=0.04, BEAT_BUF=3;
 const HAND_MOTION_MIN=0.045, MOTION_TEMPO_SCALE=0.55;
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
@@ -338,7 +339,7 @@ async function beginGame(){
   else song.pause();
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
-  score=0; ko=75; streak=0; maxStreak=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
+  score=0; ko=85; streak=0; maxStreak=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
   chartBeat=0; started=false; tempoCredit=0; dynOK=0; dynSm=0.6; dynHit=false; expBeats=0; nBeat={perfect:0,good:0,miss:0};
   gridAnchor=0; gridMissRun=0; beatFx={t:0,text:"",col:"#fff"}; $("resNote").textContent="";
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
@@ -498,7 +499,7 @@ function onBeat(now){
   else beatMiss(err<0?"EARLY":"LATE", now);
   maxStreak=Math.max(maxStreak,streak); gridAnchor=now; gridMissRun=0;
 }
-function beatMiss(text, now){ nBeat.miss++; streak=0; ko=E.clamp(ko-1.5,0,100); beatFx={t:now,text,col:text==="EARLY"?"#5bb6ff":"#ff5d5d"}; }
+function beatMiss(text, now){ nBeat.miss++; streak=0; ko=E.clamp(ko-0.5,0,100); beatFx={t:now,text,col:text==="EARLY"?"#5bb6ff":"#ff5d5d"}; }
 
 /* ---- continuous scoring: hold the charted tempo + dynamics (all time-based, frame-rate independent) ---- */
 function scoreTick(dt, conducting, tg, now){
@@ -513,7 +514,7 @@ function scoreTick(dt, conducting, tg, now){
                   : { text:d<0?"DRAGGING":"RUSHING", cls:d<0?"early":"late", dev:d };
     if(onTempo) onTempoRun+=dt; else onTempoRun=0;  // sustained on-tempo → occasional praise
     if(onTempoRun>=PRAISE_HOLD && now-lastPraise>=PRAISE_COOLDOWN){ showPraise(); lastPraise=now; onTempoRun=0; }
-  } else { onTempoRun=0; ko=E.clamp(ko-(conducting?2.5:5)*dt,0,100);
+  } else { onTempoRun=0; ko=E.clamp(ko-(conducting?0.5:3)*dt,0,100);
     judge=conducting ? { text: d<0?"DRAGGING":"RUSHING", cls: d<0?"early":"late", dev:d } : { text:"", cls:"", dev:0 }; }
   const band=DYN[tg.sec.dyn];
   dynHit=!!(conducting && band && dynSm>=band[0] && dynSm<=band[1]);
@@ -562,30 +563,19 @@ function drawField(now){
   fctx.clearRect(0,0,W,H);
   if(lite) drawGridLite(W,H);
   else { drawGrid(W,H); drawHighway(W,H); }
-  if(state==="playing"){ if(!lite) drawBeatMarkers(W,H,now); E.drawTrails(fctx, field, now); drawFingertipGlow(W); }
+  if(state==="playing"){ if(!lite) drawBeatFx(W,H,now); E.drawTrails(fctx, field, now); drawFingertipGlow(W); }
 }
-// beat markers flow down the highway to the hit line; each sits one target-interval after the one before,
-// re-anchored on your last stroke, so a tempo change shows up as the spacing opening or closing ahead of time.
-function drawBeatMarkers(W,H,now){
-  const cx=W/2, top=H*0.34, bot=H*0.94, P=f=>Math.pow(E.clamp(f,0,1),1.55), yAt=f=>top+(bot-top)*P(f), hwAt=f=>W*(0.02+0.2*P(f));
-  const hy=yAt(HIT_F), hhw=hwAt(HIT_F), fxAge=(now-beatFx.t)/600, fx=beatFx.text && fxAge<1;
-  fctx.save(); fctx.textAlign="center"; fctx.lineCap="round";
-  fctx.strokeStyle=fx?beatFx.col:"rgba(255,255,255,.9)"; fctx.lineWidth=fx?10-5*fxAge:5; fctx.shadowColor=fx?beatFx.col:"#39dfff"; fctx.shadowBlur=18;
-  fctx.beginPath(); fctx.moveTo(cx-hhw,hy); fctx.lineTo(cx+hhw,hy); fctx.stroke();
-  const kb=Math.floor(chartBeat), T0=beatMs();
-  let t= gridAnchor || now-((now-playStart)%T0)-T0;                 // dormant pulse free-runs so you can pick it up
-  for(let k=0;k<10;k++){ t+=60000/(CONFIG.bpm*targetAt(kb+k).rate); const tu=t-now; if(tu>LOOK_MS) break; if(tu<-180) continue;
-    const f=HIT_F*(1-tu/LOOK_MS), y=yAt(f), hw=hwAt(f)*0.8, a=0.3+0.7*P(f/HIT_F);
-    fctx.shadowBlur=10; fctx.shadowColor="#39dfff"; fctx.strokeStyle=`rgba(120,235,255,${a})`; fctx.lineWidth=2+5*P(f);
-    fctx.beginPath(); fctx.moveTo(cx-hw,y); fctx.lineTo(cx+hw,y); fctx.stroke();
-    const cur=targetAt(kb+k), prv=targetAt(kb+k-1);   // label the marker where the next section starts
-    if(k>0 && cur.i!==prv.i){ const up=cur.sec.rate>prv.sec.rate, same=cur.sec.rate===prv.sec.rate;
-      fctx.shadowBlur=6; fctx.shadowColor="#000"; fctx.font=`bold ${Math.round(W*(0.011+0.012*P(f)))}px monospace`;
-      fctx.fillStyle=same?"#fff":up?"#ff8a5d":"#5bb6ff"; fctx.textAlign="left";
-      fctx.fillText((same?"":up?"▲ ACCEL. ":"▼ RIT. ")+"♩="+Math.round(CONFIG.bpm*cur.sec.rate)+"  "+cur.sec.dyn, cx+hw+W*0.012, y+W*0.004); fctx.textAlign="center"; }
-  }
-  if(fx){ fctx.globalAlpha=1-fxAge; fctx.shadowBlur=8; fctx.shadowColor="#000"; fctx.fillStyle=beatFx.col;
-    fctx.font=`bold ${Math.round(W*0.026)}px monospace`; fctx.fillText(beatFx.text, cx, hy-W*0.02-fxAge*W*0.02); }
+// per-beat judgement pop, plus a cue when the chart's tempo/dynamic is about to change or has just changed
+function drawBeatFx(W,H,now){
+  const cx=W/2, fxAge=(now-beatFx.t)/600;
+  fctx.save(); fctx.textAlign="center"; fctx.shadowBlur=8; fctx.shadowColor="#000";
+  if(beatFx.text && fxAge<1){ fctx.globalAlpha=1-fxAge; fctx.fillStyle=beatFx.col;
+    fctx.font=`bold ${Math.round(W*0.026)}px monospace`; fctx.fillText(beatFx.text, cx, H*0.8-fxAge*W*0.02); fctx.globalAlpha=1; }
+  const here=sectionAt(chartBeat), nxt=sectionAt(chartBeat+CUE_BEATS);
+  const cue= nxt.i!==here.i ? [here.sec,nxt.sec,"NEXT: "] : here.into<CUE_BEATS && chartBeat>=CUE_BEATS ? [here.prev,here.sec,""] : null;
+  if(cue){ const [from,to,pre]=cue, up=to.rate>from.rate, same=to.rate===from.rate;
+    fctx.fillStyle=same?"#fff":up?"#ff8a5d":"#5bb6ff"; fctx.font=`bold ${Math.round(W*0.02)}px monospace`;
+    fctx.fillText(pre+(same?"":up?"▲ FASTER ":"▼ SLOWER ")+"♩="+Math.round(CONFIG.bpm*to.rate)+"  "+to.dyn, cx, H*0.3); }
   fctx.restore();
 }
 function drawFingertipGlow(W){
