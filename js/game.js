@@ -1,9 +1,11 @@
 /* ===================================================================
    game.js — Virtual Conductor: gameplay screen.
-   Beat mode (prototype): your conducting beat rate → music tempo (yourBPM/refBPM),
-   hand height → volume. Scored on holding the natural tempo (1×).
+   Your conducting beat rate → music tempo (yourBPM/refBPM), hand height → volume.
+   Scored on three things: holding the hall's charted tempo (it changes by section),
+   landing each down-stroke on the beat markers, and matching the dynamics zone.
+   The KO bar ends the concert at 0; rank B or better unlocks the next hall.
    =================================================================== */
-import * as E from "./engine.js?v=77";
+import * as E from "./engine.js?v=78";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -19,13 +21,22 @@ const $ = id => document.getElementById(id);
    Selection overwrites CONFIG before a round. Every image is optional — a
    missing file falls back to a drawn/CSS placeholder (see buildMenus onerror).
    `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
+// chart = looped sections of [beats, target rate (× CONFIG.bpm), dynamic p|mf|f];
+// win scales every judging window (smaller = stricter). Halls unlock in order (see hallLocked).
+const C=(...s)=>s.map(([beats,rate,dyn])=>({beats,rate,dyn}));
 const HALLS = [
-  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png" },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", locked:true, backdrop:"assets/halls/berlin.png" },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   locked:true, backdrop:"assets/halls/newyork.png" },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", locked:true, backdrop:"assets/halls/montreal.png" },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  locked:true, backdrop:"assets/halls/lahti.png" },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    locked:true, backdrop:"assets/halls/tokyo.png" },
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png", win:1,
+    chart:C([32,1,"mf"],[16,1,"f"],[16,.92,"p"],[16,1,"mf"],[16,1.08,"f"],[16,1,"p"]) },
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", backdrop:"assets/halls/berlin.png", win:.95,
+    chart:C([16,1,"mf"],[16,1.1,"f"],[16,.9,"p"],[16,1,"mf"],[8,1.12,"f"],[8,.94,"p"]) },
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   backdrop:"assets/halls/newyork.png", win:.9,
+    chart:C([16,1,"f"],[12,1.12,"f"],[12,.88,"p"],[8,1.05,"mf"],[8,1.15,"f"],[12,.92,"p"],[8,1,"mf"]) },
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", backdrop:"assets/halls/montreal.png", win:.85,
+    chart:C([16,1,"p"],[8,1.08,"mf"],[8,1.16,"f"],[12,.9,"p"],[8,1.1,"f"],[8,.86,"p"],[12,1,"mf"]) },
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  backdrop:"assets/halls/lahti.png", win:.8,
+    chart:C([16,.94,"p"],[8,.86,"p"],[8,1.04,"mf"],[8,1.18,"f"],[8,.9,"mf"],[8,1.12,"f"],[8,.84,"p"]) },
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    backdrop:"assets/halls/tokyo.png", win:.75,
+    chart:C([12,1.06,"f"],[8,1.2,"f"],[8,.9,"p"],[6,1.14,"mf"],[6,.84,"p"],[8,1.18,"f"],[8,.96,"mf"]) },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
 // (assets/halls/<id>.mp3 / .mid) — falls back to the shared track + synth score.
@@ -46,11 +57,30 @@ for(const c of CONDUCTORS){ c.portrait="assets/conductors/"+c.id+".png"; c.hero=
 const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
 let selHall=0, selCond=0;   // menu cursor positions
 
+/* ---- progression: per-hall best score/rank; rank B+ in a hall unlocks the next ---- */
+const PROG_KEY="vc.progress.v1", RANKS=["D","C","B","A","S"], UNLOCK_RANK="B";
+const rankIdx=r=>RANKS.indexOf(r);
+let progress=loadProgress();
+function loadProgress(){ let p={}; try{ p=JSON.parse(localStorage.getItem(PROG_KEY)||"{}")||{}; }catch(e){}
+  if(!p.best) p.best={};
+  const old=+(localStorage.getItem("vc.hi")||0);   // migrate the old single hi-score → Vienna (no rank, so no unlock)
+  if(old && !p.best.vienna) p.best.vienna={score:old, rank:""};
+  return p; }
+function saveProgress(){ try{ localStorage.setItem(PROG_KEY, JSON.stringify(progress)); }catch(e){} }
+const hallBest=h=>progress.best[h.id]||{score:0,rank:""};
+const hallLocked=i=>i>0 && rankIdx(hallBest(HALLS[i-1]).rank)<rankIdx(UNLOCK_RANK);
+
 /* ---- tuning ---- */
-const RATE_MIN=0.84, RATE_MAX=1.22;
+const RATE_MIN=0.7, RATE_MAX=1.4;                // wide enough that both dragging and rushing can leave the window
 const RATE_EASE=0.15, VOL_ATTACK=0.4, VOL_RELEASE=0.35;
 const RATE_CHG_MIN=0.012, VOL_CHG_MIN=0.02;
-const MATCH_WIN=0.20, JUDGE_WIN=0.06;
+const MATCH_WIN=0.11, JUDGE_WIN=0.055;           // |rate−target|: scoring window / "ON TEMPO" window (× hall win)
+const PERFECT_WIN=0.10, GOOD_WIN=0.20;           // per-beat timing error as a fraction of the beat (× hall win)
+const RAMP_BEATS=2, SETTLE_BEATS=5, EASE_WIN=1.7; // tempo change: ramp length, then windows stay widened while you settle
+const LOOK_MS=2600, HIT_F=0.88;                  // beat markers: lookahead, hit-line position down the highway
+const GRACE_S=3, FEVER_KO=95, FEVER_MULT=1.5;    // no judging before your first beat (max 3s); full KO bar = score bonus
+const DYN={ p:[0.2,0.5], mf:[0.42,0.8], f:[0.7,1] };   // target volume band per dynamic
+const RANK_MIN=[["S",88],["A",75],["B",60],["C",42]];
 const BEAT_AMP=0.04, BEAT_BUF=3;
 const HAND_MOTION_MIN=0.045, MOTION_TEMPO_SCALE=0.55;
 const PRAISE=["Perfect!","In Time!","Precise!","Maestro!","Brilliant!","Magnificent!","Splendid!",
@@ -75,8 +105,11 @@ let introDone=false;
 let cameraReady=false, cameraStarting=null, trackingReady=false, trackingStarting=null;
 let piece=BUILTIN, loopBeats=16;
 let curRate=1, curVol=0.8, volTarget=0.8, scoreBeat=-1e-4, lastScoreT=0, lastFrameT=0;
-let score=0, combo=0, ko=60, hi=+(localStorage.getItem("vc.hi")||0);
-let onTempoTotal=0, playTime=0, playStart=0, countdownEnd=0;
+let score=0, ko=60, streak=0, maxStreak=0;
+let curHall=HALLS[0], chart=curHall.chart, chartLen=1, chartBeat=0;
+let started=false, tempoCredit=0, dynOK=0, dynSm=0.6, dynHit=false, expBeats=0, nBeat={perfect:0,good:0,miss:0};
+let gridAnchor=0, gridMissRun=0, beatFx={t:0,text:"",col:"#fff"};
+let playTime=0, playStart=0, countdownEnd=0;
 let judge={text:"",cls:"",dev:0};
 let onTempoRun=0, lastPraise=-9999, lastPraiseIdx=-1;
 let musicPlaying=false, lastVolSent=-1, hudTick=0, renderTick=0, lastResults=null;
@@ -163,13 +196,13 @@ function buildMenus(){
           tl.onerror=()=>{ tl.style.display="none"; }; tl.src="assets/title.png"; }
   if(hallGrid){
     hallGrid.innerHTML=HALLS.map((h,i)=>
-      `<button class="hallCard${h.locked?' locked':''}" data-i="${i}" aria-disabled="${h.locked?'true':'false'}"><span class="hthumb"><span class="initials">${h.city[0]}</span><img alt=""><span class="previewLock" aria-hidden="true">LOCKED</span></span><span class="hlabel"><span class="hname">${h.city}</span><span class="hsub">${h.hallName}</span></span></button>`).join("");
+      `<button class="hallCard" data-i="${i}"><span class="hthumb"><span class="initials">${h.city[0]}</span><img alt=""><span class="previewLock" aria-hidden="true">LOCKED</span></span><span class="hlabel"><span class="hname">${h.city}</span><span class="hsub">${h.hallName}</span><span class="hsub hbest"></span></span></button>`).join("");
     hallGrid.querySelectorAll(".hallCard").forEach(card=>{ const i=+card.dataset.i;
       setImg(card.querySelector("img"), HALLS[i].interior);
       card.onmouseenter=()=>{ selHall=i; refreshStageSel(); };
       card.onclick=()=>{ selHall=i; refreshStageSel();
         if(isMobileDevice()) return;
-        if(HALLS[i].locked) return;
+        if(hallLocked(i)) return;
         if(applySelection()) goInstructions(); }; });
   }
   // conductor cards
@@ -182,11 +215,14 @@ function buildMenus(){
 }
 function refreshStageSel(){
   const h=HALLS[selHall];
-  if(hallGrid) hallGrid.querySelectorAll(".hallCard").forEach((c,i)=>c.classList.toggle("sel", i===selHall));
+  if(hallGrid) hallGrid.querySelectorAll(".hallCard").forEach((c,i)=>{ const lk=hallLocked(i), b=hallBest(HALLS[i]);
+    c.classList.toggle("sel", i===selHall); c.classList.toggle("locked", lk); c.setAttribute("aria-disabled", lk?"true":"false");
+    c.querySelector(".hbest").textContent=lk? "RANK "+UNLOCK_RANK+" IN "+HALLS[i-1].city : b.score? "BEST "+(b.rank?b.rank+" · ":"")+b.score : "NOT PLAYED"; });
+  const locked=hallLocked(selHall);
   $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
   const selBtn=$("stageSelectBtn");
-  if(selBtn){ selBtn.disabled=!!h.locked; selBtn.textContent=h.locked?"LOCKED":"SELECT"; }
+  if(selBtn){ selBtn.disabled=locked; selBtn.textContent=locked?"LOCKED":"SELECT"; }
 }
 function stepHallGrid(dx,dy){
   const cols=3, N=HALLS.length, row=Math.floor(selHall/cols), col=selHall%cols;
@@ -237,7 +273,8 @@ async function ensureTracking(){
 // write the chosen hall + conductor into CONFIG (per-hall music/piece, shared fallback)
 function applySelection(){
   const h=HALLS[selHall], c=CONDUCTORS[selCond];
-  if(h.locked) return false;
+  if(hallLocked(selHall)) return false;
+  curHall=h; chart=h.chart; chartLen=chart.reduce((a,s)=>a+s.beats,0);
   CONFIG.stage=h.city+" — "+h.hallName.toUpperCase();
   CONFIG.conductor=c.name;
   CONFIG.assets.backdrop=h.backdrop;
@@ -299,7 +336,9 @@ async function beginGame(){
   else song.pause();
   if(!hasMusic){ await loadPiece(); loopBeats=Math.max(1, Math.round(piece.lenBeats)); }
   console.log("[VC] mode:", hasMusic?"RECORDING (music.mp3)":"SYNTH (fallback)");
-  score=0; combo=0; ko=60; onTempoTotal=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
+  score=0; ko=60; streak=0; maxStreak=0; playTime=0; curRate=1; curVol=0.8; volTarget=0.8;
+  chartBeat=0; started=false; tempoCredit=0; dynOK=0; dynSm=0.6; dynHit=false; expBeats=0; nBeat={perfect:0,good:0,miss:0};
+  gridAnchor=0; gridMissRun=0; beatFx={t:0,text:"",col:"#fff"}; $("resNote").textContent="";
   scoreBeat=-1e-4; judge={text:"",cls:"",dev:0};
   onTempoRun=0; lastPraise=-9999; $("praise").style.animation="none"; $("praise").textContent="";
   E.resetBeats(); E.resetMotion(); E.resetDetectThrottle(); E.resetTrails();
@@ -312,11 +351,11 @@ async function loadPiece(){
   piece=BUILTIN;
   try{ const r=await fetch(CONFIG.assets.piece); if(r.ok){ piece=E.parseMidi(await r.arrayBuffer()); } }catch(e){}
 }
-function tryLoadMusic(){
+function tryLoadMusic(src){
   return new Promise(res=>{
     let done=false;
     const finish=ok=>{ if(done) return; done=true; res(!!ok); };
-    song.src=CONFIG.assets.music;
+    song.src=src;
     song.onloadeddata=()=>finish(true);
     song.onerror=()=>finish(false);
     song.load();
@@ -332,7 +371,8 @@ function setSongAudible(v){
 }
 function preloadMusic(){
   song.loop=true; song.preservesPitch=true; song.webkitPreservesPitch=true;
-  return tryLoadMusic();
+  const src=CONFIG.assets.music;   // hall recording → shared recording → (false) synth score
+  return tryLoadMusic(src).then(ok=> ok || src===SHARED_MUSIC ? ok : tryLoadMusic(SHARED_MUSIC));
 }
 function unlockGameplayAudio(){
   E.ensureAudio(); E.unlockSession(); E.resume();
@@ -377,8 +417,10 @@ function loop(){
   if(state==="playing"){
     const motionThr=mob?HAND_MOTION_MIN:E.MOTION_MIN;
     const {moving:handsMoving, motion}=E.handsAreMoving(results, now, motionThr);
-    E.detectBeats(results, now);
-    const bs=E.beatState();
+    E.detectBeats(results, now, onBeat);
+    const bs=E.beatState(), tg=targetAt(chartBeat);
+    if(gridAnchor && now-gridAnchor>1.5*beatMs()){   // marker went by with no stroke; after two the pulse goes dormant
+      beatMiss("MISS", now); gridAnchor = ++gridMissRun>=2 ? 0 : gridAnchor+beatMs(); }
     const hh=E.handHeight(results);
     const med = bs.bpm ? 60000/bs.bpm : 600;
     const beatTimeout = Math.max(1500, 2.2*med);
@@ -387,8 +429,9 @@ function loop(){
     const motionRate = handsMoving ? E.clamp(1+(motion-motionThr)*MOTION_TEMPO_SCALE, RATE_MIN, RATE_MAX) : 1;
     const targetRate = conducting && bs.bpm ? E.clamp(bs.bpm/CONFIG.bpm, RATE_MIN, RATE_MAX)
       : handsMoving ? motionRate : 1;
-    curRate += (targetRate-curRate)*RATE_EASE;
-    if(hh.present) volTarget=E.clamp(0.2+0.8*hh.height,0.2,1);
+    curRate += (targetRate-curRate)*(1-Math.pow(1-RATE_EASE, dt*60));
+    if(hh.present){ volTarget=E.clamp(0.2+0.8*hh.height,0.2,1); dynSm+=(volTarget-dynSm)*Math.min(1,dt*4); }
+    if(handsMoving) chartBeat+=(CONFIG.bpm/60)*curRate*dt;   // chart follows the music, which only moves while you do
     if(handsMoving) curVol+=(volTarget-curVol)*VOL_ATTACK;
     else curVol+=(0-curVol)*VOL_RELEASE;
     const rate=E.clamp(curRate, RATE_MIN, RATE_MAX);
@@ -407,8 +450,8 @@ function loop(){
       setSongAudible(handsMoving?curVol:0);
       advanceScore(now, handsMoving);
     }
-    scoreTick(dt, conducting);
-    if(timeLeft(now)<=0) endGame();
+    scoreTick(dt, conducting, tg, now);
+    if(state==="playing" && timeLeft(now)<=0) endGame(false);
   }
 
   if(!mob && (state!=="playing" || ++renderTick%2===0)) drawField(now);
@@ -431,23 +474,49 @@ function fireBeats(a,b){
   }
 }
 
-/* ---- tempo-matching scoring (target = natural 1×) ---- */
-function scoreTick(dt, moving){
+/* ---- tempo chart: target rate + dynamic at a music-beat position ---- */
+function sectionAt(b){ b=((b%chartLen)+chartLen)%chartLen; let i=0, s0=0;
+  while(i<chart.length-1 && b>=s0+chart[i].beats){ s0+=chart[i].beats; i++; }
+  return { i, sec:chart[i], into:b-s0, prev:chart[(i+chart.length-1)%chart.length] }; }
+function targetAt(b){ const {i,sec,into,prev}=sectionAt(b), chg=prev.rate!==sec.rate && b>=RAMP_BEATS;   // no ramp into the opening
+  const k=chg? Math.min(1,into/RAMP_BEATS) : 1;
+  return { i, sec, rate:prev.rate+(sec.rate-prev.rate)*k, easing:chg && into<RAMP_BEATS+SETTLE_BEATS }; }
+const winScale=tg=>curHall.win*(tg.easing?EASE_WIN:1);
+const beatMs=(k=0)=>60000/(CONFIG.bpm*targetAt(chartBeat+k).rate);   // target interval for the k-th upcoming beat
+const scoreMult=()=>(1+Math.min(streak,40)/16)*(ko>=FEVER_KO?FEVER_MULT:1);
+
+/* ---- per-beat judgement: each down-stroke vs the marker one target-interval after your last stroke ---- */
+function onBeat(now){
+  if(state!=="playing") return;
+  if(!gridAnchor){ gridAnchor=now; gridMissRun=0; return; }        // first stroke sets the pulse, unjudged
+  const T=beatMs(), err=(now-gridAnchor-T)/T, a=Math.abs(err), w=winScale(targetAt(chartBeat));
+  if(err<-0.55) return;                                             // stray extra stroke — ignore
+  if(a<PERFECT_WIN*w){ nBeat.perfect++; streak++; score+=300*scoreMult(); ko=E.clamp(ko+1.5,0,100); beatFx={t:now,text:"PERFECT",col:"#5dff5d"}; }
+  else if(a<GOOD_WIN*w){ nBeat.good++; streak++; score+=100*scoreMult(); ko=E.clamp(ko+0.5,0,100); beatFx={t:now,text:"GOOD",col:"#ffe24a"}; }
+  else beatMiss(err<0?"EARLY":"LATE", now);
+  maxStreak=Math.max(maxStreak,streak); gridAnchor=now; gridMissRun=0;
+}
+function beatMiss(text, now){ nBeat.miss++; streak=0; ko=E.clamp(ko-3,0,100); beatFx={t:now,text,col:text==="EARLY"?"#5bb6ff":"#ff5d5d"}; }
+
+/* ---- continuous scoring: hold the charted tempo + dynamics (all time-based, frame-rate independent) ---- */
+function scoreTick(dt, conducting, tg, now){
   if(dt<=0) return;
-  playTime+=dt;
-  const d=curRate-1;                                // target = natural 1× (DRAGGING <1, RUSHING >1)
-  const scoring = moving && Math.abs(d)<MATCH_WIN;
-  const onTempo = moving && Math.abs(d)<JUDGE_WIN;
-  if(scoring){ onTempoTotal+=dt; combo++; score+=Math.round(dt*150*(1+Math.min(combo,400)/120));
-    ko=E.clamp(ko+10*dt,0,100);
+  if(!started){ if(conducting || now-playStart>GRACE_S*1000) started=true; else return; }
+  playTime+=dt; expBeats+=dt*CONFIG.bpm*tg.rate/60;
+  const w=winScale(tg), d=curRate-tg.rate, a=Math.abs(d), mult=scoreMult();
+  const inWin=conducting && a<MATCH_WIN*w, onTempo=conducting && a<JUDGE_WIN*w;
+  if(inWin){ tempoCredit+=dt*(onTempo?1:0.6); score+=dt*(onTempo?120:60)*mult;
+    ko=E.clamp(ko+(onTempo?7:3)*dt,0,100);
     judge=onTempo ? { text:"ON TEMPO!", cls:"perfect", dev:d }
                   : { text:d<0?"DRAGGING":"RUSHING", cls:d<0?"early":"late", dev:d };
     if(onTempo) onTempoRun+=dt; else onTempoRun=0;  // sustained on-tempo → occasional praise
-    const now=performance.now();
     if(onTempoRun>=PRAISE_HOLD && now-lastPraise>=PRAISE_COOLDOWN){ showPraise(); lastPraise=now; onTempoRun=0; }
-  } else { combo=0; onTempoRun=0; ko=E.clamp(ko-8*dt,0,100);
-    if(!moving) judge={ text:"", cls:"", dev:0 };
-    else judge={ text: d<0?"DRAGGING":"RUSHING", cls: d<0?"early":"late", dev:d }; }
+  } else { onTempoRun=0; ko=E.clamp(ko-(conducting?6:9)*dt,0,100);
+    judge=conducting ? { text: d<0?"DRAGGING":"RUSHING", cls: d<0?"early":"late", dev:d } : { text:"", cls:"", dev:0 }; }
+  const band=DYN[tg.sec.dyn];
+  dynHit=!!(conducting && band && dynSm>=band[0] && dynSm<=band[1]);
+  if(dynHit){ dynOK+=dt; score+=dt*40*mult; }
+  if(ko<=0) endGame(true);                           // the orchestra has stopped following you
 }
 function showPraise(){
   let i; do{ i=Math.floor(Math.random()*PRAISE.length); }while(i===lastPraiseIdx && PRAISE.length>1);
@@ -456,20 +525,32 @@ function showPraise(){
   el.style.animation="none"; void el.offsetWidth; el.style.animation="praisePop 1.4s ease-out forwards";
 }
 
-function endGame(){
+function endGame(koEnd){
   if(hasMusic && !song.paused) song.pause();
   muteSong(); curRate=1; musicPlaying=false; lastVolSent=-1;
   setCameraPreview(false);
   setGameplayCamera(false); setMobileGameplay(false);
   document.body.classList.remove("gameplay");
-  state="results";
-  if(score>hi){ hi=score; localStorage.setItem("vc.hi", String(hi)); }
-  const acc = playTime? Math.round(100*onTempoTotal/playTime) : 0;
-  const rank = acc>=90?"S": acc>=75?"A": acc>=60?"B": acc>=40?"C":"D";
+  state="results"; score=Math.round(score);
+  // accuracy = 45% tempo (time on the charted tempo) + 35% beats + 20% dynamics
+  const pct=x=>Math.round(100*E.clamp(x,0,1)), judged=nBeat.perfect+nBeat.good+nBeat.miss;
+  const tempoAcc=playTime? tempoCredit/playTime : 0, dynAcc=playTime? dynOK/playTime : 0;
+  const beatAcc=(nBeat.perfect+0.6*nBeat.good)/Math.max(1, judged, expBeats*0.9);
+  const acc=pct(0.45*tempoAcc+0.35*beatAcc+0.20*dynAcc);
+  const rank = koEnd ? "D" : (RANK_MIN.find(r=>acc>=r[1])||["D"])[0];   // a KO can't rank above D
+  const idx=HALLS.indexOf(curHall), next=HALLS[idx+1], wasLocked=next && hallLocked(idx+1);
+  const b=hallBest(curHall), newBest=score>b.score;
+  progress.best[curHall.id]={ score:Math.max(score,b.score), rank:rankIdx(rank)>rankIdx(b.rank)?rank:b.rank };
+  saveProgress();
+  $("resTitle").textContent=koEnd?"CONCERT ABANDONED":"RESULTS";
   $("resScore").textContent=String(score).padStart(7,"0");
-  $("resStreak").textContent=Math.round(onTempoTotal)+"s";
+  $("resStreak").textContent=maxStreak+" BEATS";
   $("resAcc").textContent=acc+"%";
+  $("resBreak").textContent="TEMPO "+pct(tempoAcc)+"% · BEATS "+nBeat.perfect+" PERFECT / "+nBeat.good+" GOOD / "+nBeat.miss+" MISS · DYNAMICS "+pct(dynAcc)+"%";
   $("resRank").textContent=rank;
+  $("resNote").textContent= wasLocked && !hallLocked(idx+1) ? "NEW HALL UNLOCKED: "+next.city
+    : next && hallLocked(idx+1) ? "RANK "+UNLOCK_RANK+" OR BETTER UNLOCKS "+next.city
+    : newBest ? "NEW BEST SCORE!" : "";
   $("results").style.display="flex";
 }
 
@@ -479,7 +560,31 @@ function drawField(now){
   fctx.clearRect(0,0,W,H);
   if(lite) drawGridLite(W,H);
   else { drawGrid(W,H); drawHighway(W,H); }
-  if(state==="playing"){ E.drawTrails(fctx, field, now); drawFingertipGlow(W); }
+  if(state==="playing"){ if(!lite) drawBeatMarkers(W,H,now); E.drawTrails(fctx, field, now); drawFingertipGlow(W); }
+}
+// beat markers flow down the highway to the hit line; each sits one target-interval after the one before,
+// re-anchored on your last stroke, so a tempo change shows up as the spacing opening or closing ahead of time.
+function drawBeatMarkers(W,H,now){
+  const cx=W/2, top=H*0.34, bot=H*0.94, P=f=>Math.pow(E.clamp(f,0,1),1.55), yAt=f=>top+(bot-top)*P(f), hwAt=f=>W*(0.02+0.2*P(f));
+  const hy=yAt(HIT_F), hhw=hwAt(HIT_F), fxAge=(now-beatFx.t)/600, fx=beatFx.text && fxAge<1;
+  fctx.save(); fctx.textAlign="center"; fctx.lineCap="round";
+  fctx.strokeStyle=fx?beatFx.col:"rgba(255,255,255,.9)"; fctx.lineWidth=fx?10-5*fxAge:5; fctx.shadowColor=fx?beatFx.col:"#39dfff"; fctx.shadowBlur=18;
+  fctx.beginPath(); fctx.moveTo(cx-hhw,hy); fctx.lineTo(cx+hhw,hy); fctx.stroke();
+  const kb=Math.floor(chartBeat), T0=beatMs();
+  let t= gridAnchor || now-((now-playStart)%T0)-T0;                 // dormant pulse free-runs so you can pick it up
+  for(let k=0;k<10;k++){ t+=60000/(CONFIG.bpm*targetAt(kb+k).rate); const tu=t-now; if(tu>LOOK_MS) break; if(tu<-180) continue;
+    const f=HIT_F*(1-tu/LOOK_MS), y=yAt(f), hw=hwAt(f)*0.8, a=0.3+0.7*P(f/HIT_F);
+    fctx.shadowBlur=10; fctx.shadowColor="#39dfff"; fctx.strokeStyle=`rgba(120,235,255,${a})`; fctx.lineWidth=2+5*P(f);
+    fctx.beginPath(); fctx.moveTo(cx-hw,y); fctx.lineTo(cx+hw,y); fctx.stroke();
+    const cur=targetAt(kb+k), prv=targetAt(kb+k-1);   // label the marker where the next section starts
+    if(k>0 && cur.i!==prv.i){ const up=cur.sec.rate>prv.sec.rate, same=cur.sec.rate===prv.sec.rate;
+      fctx.shadowBlur=6; fctx.shadowColor="#000"; fctx.font=`bold ${Math.round(W*(0.011+0.012*P(f)))}px monospace`;
+      fctx.fillStyle=same?"#fff":up?"#ff8a5d":"#5bb6ff"; fctx.textAlign="left";
+      fctx.fillText((same?"":up?"▲ ACCEL. ":"▼ RIT. ")+"♩="+Math.round(CONFIG.bpm*cur.sec.rate)+"  "+cur.sec.dyn, cx+hw+W*0.012, y+W*0.004); fctx.textAlign="center"; }
+  }
+  if(fx){ fctx.globalAlpha=1-fxAge; fctx.shadowBlur=8; fctx.shadowColor="#000"; fctx.fillStyle=beatFx.col;
+    fctx.font=`bold ${Math.round(W*0.026)}px monospace`; fctx.fillText(beatFx.text, cx, hy-W*0.02-fxAge*W*0.02); }
+  fctx.restore();
 }
 function drawFingertipGlow(W){
   const res=lastResults;
@@ -575,21 +680,24 @@ function drawLiveHighway(W,H){
 
 /* ===================== HUD ===================== */
 function updateHud(now){
-  $("score1p").textContent=String(score).padStart(7,"0");
-  $("hiScore").textContent=String(hi).padStart(7,"0");
-  $("koFill").style.width=ko+"%";
+  $("score1p").textContent=String(Math.round(score)).padStart(7,"0");
+  $("hiScore").textContent=String(Math.max(hallBest(curHall).score, Math.round(score))).padStart(7,"0");
+  $("koFill").style.width=ko+"%"; $("kobar").classList.toggle("fever", state==="playing" && ko>=FEVER_KO);
   $("koTimer").textContent=String(Math.ceil(timeLeft(now))).padStart(2,"0");
-  $("streakVal").textContent=String(Math.min(999,combo)).padStart(3,"0");
-  $("tempoVal").textContent="♩ = "+CONFIG.bpm;
+  $("streakVal").textContent=String(Math.min(999,streak)).padStart(3,"0");
+  $("multVal").textContent="×"+scoreMult().toFixed(1);
+  const tg=targetAt(chartBeat), tgtBpm=Math.round(CONFIG.bpm*tg.rate), band=DYN[tg.sec.dyn], vp=v=>(v-0.2)/0.8*84+8;   // bar spans 8%..92% of #dyn
+  $("tempoVal").textContent="♩ = "+tgtBpm;
+  const dz=$("dynZone"); dz.style.bottom=vp(band[0])+"%"; dz.style.height=(vp(band[1])-vp(band[0]))+"%"; dz.textContent=tg.sec.dyn;
+  dz.classList.toggle("ok", state==="playing" && dynHit);
   const ub=Math.round(E.getUserBPM());
   let bv="-- BPM";
-  if(state==="playing") bv="YOU "+(ub||"--")+" / TGT "+CONFIG.bpm;
+  if(state==="playing") bv="YOU "+(ub||"--")+" / TGT "+tgtBpm;
   $("bpmVal").textContent=bv;
-  const volPct=Math.round((curVol-0.2)/0.8*100);
-  $("dynArrow").style.bottom=E.clamp(volPct,0,100)+"%";
+  $("dynArrow").style.bottom=E.clamp(vp(dynSm),8,92)+"%";   // smoothed hand height — the value the zone is judged on
   // continuous tempo feedback
   const jt=$("judgeText"); jt.textContent=state==="playing"?judge.text:""; jt.className="judge "+(state==="playing"?judge.cls:"");
-  const pos=E.clamp(50 + (judge.dev/0.5)*50, 0, 100);   // rate−1 in [−0.5,0.5] → 0..100
+  const pos=E.clamp(50 + (judge.dev/0.3)*50, 0, 100);   // rate−target in [−0.3,0.3] → 0..100
   $("needle").style.left=(state==="playing"?pos:50)+"%";
   const cl=$("countLayer");
   if(state==="countdown"){ const s=Math.ceil((countdownEnd-now)/1000); cl.textContent=s>0?String(s):"GO!"; }

@@ -121,6 +121,13 @@
     100%{ opacity:0; transform:translateX(-50%) scale(1.05); } }
   .res{ font-size:1.4vw; color:#fff; line-height:2; }
   .res b{ color:var(--gold); }
+  #resBreak{ font-size:0.8vw; color:#9fb0ff; margin-top:0.6vw; }
+  #resNote{ font-size:1.1vw; color:#39dfff; min-height:1.6vw; margin-top:0.8vw; text-shadow:2px 2px #000; }
+  #dynZone{ position:absolute; left:30%; width:40%; box-sizing:border-box; border:2px solid #6dff6d; background:rgba(109,255,109,.22);
+    color:#d8ffd8; font-size:0.8vw; display:flex; align-items:center; justify-content:center; transition:bottom .4s,height .4s; }
+  #dynZone.ok{ background:rgba(109,255,109,.6); box-shadow:0 0 10px #6dff6d; }
+  #multVal{ display:block; font-size:0.9vw; color:#39dfff; margin-top:0.3vw; }
+  #kobar.fever #koFill{ filter:brightness(1.35) saturate(1.3); box-shadow:0 0 14px #ffd23f; }
   #resRank{ font-size:5vw; color:#5dff5d; text-shadow:3px 3px #000,0 0 16px #5dff5d; }
   .results-btns{ display:flex; gap:1.5vw; }
   #instructions{ padding:0; background:rgba(0,0,8,.66); overflow:hidden; }
@@ -450,7 +457,7 @@
 
     <div id="dyn" class="hud">
       <div class="lt">LOUDER</div><div class="lt2">ff</div>
-      <div class="bar"></div><div id="dynArrow"></div>
+      <div class="bar"></div><div id="dynZone"></div><div id="dynArrow"></div>
       <div class="lb">pp</div><div class="lb2">SOFTER</div>
     </div>
 
@@ -465,7 +472,7 @@
     </div>
 
     <div id="streak" class="hud panel">
-      <div class="h">STREAK</div><span id="streakVal">000</span>
+      <div class="h">STREAK</div><span id="streakVal">000</span><span id="multVal">×1.0</span>
     </div>
 
     <div id="praise"></div>
@@ -546,8 +553,9 @@
       <div class="instPopup">
         <h1>HOW TO PLAY</h1>
         <div class="instGrid">
-          <div class="instCard"><h2>TEMPO</h2><p>Conduct steady beats near the target.</p></div>
-          <div class="instCard"><h2>VOLUME</h2><p>Hand higher is louder. Lower is softer.</p></div>
+          <div class="instCard"><h2>TEMPO</h2><p>Land each down-stroke as a marker reaches the line. Watch the spacing: the tempo changes.</p></div>
+          <div class="instCard"><h2>VOLUME</h2><p>Hand higher is louder. Keep the arrow in the green zone.</p></div>
+          <div class="instCard"><h2>KO BAR</h2><p>Lose the tempo and it drains. Empty ends the concert. Rank B unlocks the next hall.</p></div>
         </div>
         <div id="instCamera" class="instCamera">CENTER YOURSELF AND KEEP BOTH HANDS IN THE CAMERA VIEW</div>
         <div class="instPreview"><video id="video" playsinline muted></video><canvas id="previewTrails"></canvas></div>
@@ -563,9 +571,11 @@
 
     <!-- results -->
     <div id="results" class="overlay" style="display:none">
-      <h1>RESULTS</h1>
+      <h1 id="resTitle">RESULTS</h1>
       <div id="resRank">A</div>
       <div class="res">SCORE <b id="resScore">0000000</b><br>MAX STREAK <b id="resStreak">0</b><br>ACCURACY <b id="resAcc">0%</b></div>
+      <div id="resBreak"></div>
+      <div id="resNote"></div>
       <div class="results-btns">
         <button id="retryBtn">RETRY</button>
         <button id="menuBtn">MENU</button>
@@ -573,6 +583,6 @@
     </div>
   </div>
 </div>
-<script type="module" src="js/game.js?v=77"></script>
+<script type="module" src="js/game.js?v=78"></script>
 </body>
 </html>
