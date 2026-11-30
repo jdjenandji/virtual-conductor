@@ -127,8 +127,8 @@ sections (`/* ===== Section ===== */`) — search for these banners to navigate:
   B+ unlocks the next hall; bests live in `localStorage` `vc.progress.v1`. Prefers
   a dropped `assets/music.mp3` ("Recording mode", time-stretched via
   `playbackRate`); falls back to a MIDI/synth score, then a built-in Ode to Joy.
-- **Cache-busting**: `game.js` imports `engine.js?v=78` and `game.html` loads
-  `game.js?v=78`. When you edit these files, **bump the `?v=` query string in
+- **Cache-busting**: `game.js` imports `engine.js?v=79` and `game.html` loads
+  `game.js?v=79`. When you edit these files, **bump the `?v=` query string in
   both** so browsers don't serve stale modules.
 - **Menus**: `game.html` opens on a Title → Stage Select (world map) → Conductor
   Select flow before gameplay; the roster lives in the `HALLS` / `CONDUCTORS`

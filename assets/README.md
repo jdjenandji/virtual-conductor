@@ -30,7 +30,7 @@ conductors: `karajan`, `bernstein`, `rattle`, `dutoit`, `ozawa`, `abbado`).
 | `world-map-dots.png` | Stage-select dotted map overlay | 1280×800 (16:10), transparent amber land dots. Missing → solid blue stage-select background with city pins. |
 | `world-map.png` | Source world-map art | 1280×800 (16:10). Kept as the source for regenerating the dotted overlay. |
 | `halls/<id>.png` | A hall's gameplay backdrop **and** its select-screen preview | 1280×800. Vienna's gameplay backdrop is the top-level `backdrop.png`, but its map preview uses `halls/vienna.png`. Missing → text-only preview + initial letter. |
-| `halls/<id>.mp3` | Optional per-hall track | Played in Recording mode when that hall is chosen. Missing → falls back to the shared `music.mp3`, then the synth score. |
+| `halls/<id>.mp3` | Per-hall track | Played in Recording mode when that hall is chosen; the hall's `bpm` in `HALLS` must match the recording's beat rate. Bundled tracks are public-domain/CC0 recordings — see `halls/CREDITS.md`. Missing → falls back to the shared `music.mp3` (at 120 BPM), then the synth score. |
 | `halls/<id>.mid` | Optional per-hall MIDI | Used by the synth fallback for that hall. Missing → shared `piece.mid` → Ode to Joy. |
 | `conductors/<id>.png` | Conductor portrait (card + large 1P pane) | ~320×400, transparent. Missing → a card/box with the conductor's initial. |
 | `flags/<id>.png` | Optional country flag chip in the hall preview | ~32×24. Missing → hidden. |

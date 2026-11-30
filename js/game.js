@@ -5,7 +5,7 @@
    landing each down-stroke on the beat markers, and matching the dynamics zone.
    The KO bar ends the concert at 0; rank B or better unlocks the next hall.
    =================================================================== */
-import * as E from "./engine.js?v=78";
+import * as E from "./engine.js?v=79";
 
 /* ---- configuration (parameterized; menus will set these later) ---- */
 const CONFIG = {
@@ -13,7 +13,7 @@ const CONFIG = {
   conductor: "KARAJAN",
   bpm: 120,                 // TARGET tempo; bundled MP3 analyzes as a stable ~120 BPM reference
   gameSeconds: 99,
-  assets:{ backdrop:"assets/backdrop.png", music:"assets/music.mp3", piece:"assets/piece.mid", intro:"assets/intro.mp4" },
+  assets:{ backdrop:"assets/backdrop.png", music:"assets/music.mp3", title:"assets/piece.mid", intro:"assets/intro.mp4" },
 };
 const $ = id => document.getElementById(id);
 
@@ -21,21 +21,22 @@ const $ = id => document.getElementById(id);
    Selection overwrites CONFIG before a round. Every image is optional — a
    missing file falls back to a drawn/CSS placeholder (see buildMenus onerror).
    `id` = lowercase key used for asset paths (assets/halls/<id>.png, etc.). */
+// bpm = beat rate of the hall's own recording (assets/halls/<id>.mp3, credits in assets/halls/CREDITS.md).
 // chart = looped sections of [beats, target rate (× CONFIG.bpm), dynamic p|mf|f];
 // win scales every judging window (smaller = stricter). Halls unlock in order (see hallLocked).
 const C=(...s)=>s.map(([beats,rate,dyn])=>({beats,rate,dyn}));
 const HALLS = [
-  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png", win:1,
+  { id:"vienna",   city:"VIENNA",    hallName:"Grosser Musikvereinssaal", country:"Vienna, Austria", backdrop:"assets/backdrop.png", bpm:120, win:1,
     chart:C([32,1,"mf"],[16,1,"f"],[16,.92,"p"],[16,1,"mf"],[16,1.08,"f"],[16,1,"p"]) },
-  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", backdrop:"assets/halls/berlin.png", win:.95,
+  { id:"berlin",   city:"BERLIN",    hallName:"Philharmonie",             country:"Berlin, Germany", backdrop:"assets/halls/berlin.png", bpm:115, title:"Beethoven — Eroica Symphony, Scherzo", win:.95,
     chart:C([16,1,"mf"],[16,1.1,"f"],[16,.9,"p"],[16,1,"mf"],[8,1.12,"f"],[8,.94,"p"]) },
-  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   backdrop:"assets/halls/newyork.png", win:.9,
+  { id:"newyork",  city:"NEW YORK",  hallName:"Carnegie Hall",            country:"New York, USA",   backdrop:"assets/halls/newyork.png", bpm:123, title:"Sousa — The Stars and Stripes Forever", win:.9,
     chart:C([16,1,"f"],[12,1.12,"f"],[12,.88,"p"],[8,1.05,"mf"],[8,1.15,"f"],[12,.92,"p"],[8,1,"mf"]) },
-  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", backdrop:"assets/halls/montreal.png", win:.85,
+  { id:"montreal", city:"MONTREAL",  hallName:"Maison Symphonique",       country:"Montreal, Canada", backdrop:"assets/halls/montreal.png", bpm:132, title:"Bizet — Carmen, Prelude", win:.85,
     chart:C([16,1,"p"],[8,1.08,"mf"],[8,1.16,"f"],[12,.9,"p"],[8,1.1,"f"],[8,.86,"p"],[12,1,"mf"]) },
-  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  backdrop:"assets/halls/lahti.png", win:.8,
+  { id:"lahti",    city:"LAHTI",     hallName:"Sibelius Hall",            country:"Lahti, Finland",  backdrop:"assets/halls/lahti.png", bpm:136, title:"Grieg — Peer Gynt, Anitra's Dance", win:.8,
     chart:C([16,.94,"p"],[8,.86,"p"],[8,1.04,"mf"],[8,1.18,"f"],[8,.9,"mf"],[8,1.12,"f"],[8,.84,"p"]) },
-  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    backdrop:"assets/halls/tokyo.png", win:.75,
+  { id:"tokyo",    city:"TOKYO",     hallName:"Suntory Hall",             country:"Tokyo, Japan",    backdrop:"assets/halls/tokyo.png", bpm:75, title:"Mozart — The Marriage of Figaro, Overture", win:.75,
     chart:C([12,1.06,"f"],[8,1.2,"f"],[8,.9,"p"],[6,1.14,"mf"],[6,.84,"p"],[8,1.18,"f"],[8,.96,"mf"]) },
 ];
 // interior = preview image (reuse the backdrop); music/piece optional per hall
@@ -54,7 +55,7 @@ const CONDUCTORS = [   // cosmetic only — name + portrait, no gameplay effect
   { id:"abbado",    name:"ABBADO",    born:["26 June 1933","Milan, Italy"], orchestra:"Lucerne Festival Orchestra", style:"Transparent phrasing, chamber-like balance, lyric sweep." },
 ];
 for(const c of CONDUCTORS){ c.portrait="assets/conductors/"+c.id+".png"; c.hero="assets/conductors/"+c.id+"-hero.png"; }
-const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid";
+const SHARED_MUSIC="assets/music.mp3", SHARED_PIECE="assets/piece.mid", SHARED_BPM=120;
 let selHall=0, selCond=0;   // menu cursor positions
 
 /* ---- progression: per-hall best score/rank; rank B+ in a hall unlocks the next ---- */
@@ -219,7 +220,7 @@ function refreshStageSel(){
     c.classList.toggle("sel", i===selHall); c.classList.toggle("locked", lk); c.setAttribute("aria-disabled", lk?"true":"false");
     c.querySelector(".hbest").textContent=lk? "RANK "+UNLOCK_RANK+" IN "+HALLS[i-1].city : b.score? "BEST "+(b.rank?b.rank+" · ":"")+b.score : "NOT PLAYED"; });
   const locked=hallLocked(selHall);
-  $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country;
+  $("hpCityName").textContent=h.city; $("hpHall").textContent=h.hallName; $("hpCountry").textContent=h.country+(h.title?" · ♪ "+h.title:"");
   $("hpInit").textContent=h.city[0]; setImg($("hpInterior"), h.interior);
   const selBtn=$("stageSelectBtn");
   if(selBtn){ selBtn.disabled=locked; selBtn.textContent=locked?"LOCKED":"SELECT"; }
@@ -274,7 +275,7 @@ async function ensureTracking(){
 function applySelection(){
   const h=HALLS[selHall], c=CONDUCTORS[selCond];
   if(hallLocked(selHall)) return false;
-  curHall=h; chart=h.chart; chartLen=chart.reduce((a,s)=>a+s.beats,0);
+  CONFIG.bpm=h.bpm; curHall=h; chart=h.chart; chartLen=chart.reduce((a,s)=>a+s.beats,0);
   CONFIG.stage=h.city+" — "+h.hallName.toUpperCase();
   CONFIG.conductor=c.name;
   CONFIG.assets.backdrop=h.backdrop;
@@ -329,7 +330,8 @@ async function beginGame(){
   }
   catch(e){ song.pause(); pendingMusicLoad=null; state="instructions"; showScreen("instructions"); setCameraPreview(cameraReady); $("instCamera").textContent="CAMERA/MODEL ERROR: "+e.message; return; }
   // prefer a dropped MP3 (Recording mode); else fall back to the synth score
-  hasMusic=await musicLoad;
+  const loaded=await musicLoad; hasMusic=!!loaded;
+  CONFIG.bpm = loaded===curHall.music ? curHall.bpm : SHARED_BPM;   // shared-track / synth fallback runs at the shared tempo
   pendingMusicLoad=null;
   console.log("[VC] music load:", hasMusic, "readyState", song.readyState, "src", song.currentSrc);
   if(hasMusic){ song.currentTime=0; song.pause(); muteSong(); }
@@ -354,7 +356,7 @@ async function loadPiece(){
 function tryLoadMusic(src){
   return new Promise(res=>{
     let done=false;
-    const finish=ok=>{ if(done) return; done=true; res(!!ok); };
+    const finish=ok=>{ if(done) return; done=true; res(ok?src:""); };   // resolves to the src that loaded ("" = none)
     song.src=src;
     song.onloadeddata=()=>finish(true);
     song.onerror=()=>finish(false);
